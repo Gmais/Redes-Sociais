@@ -1,6 +1,6 @@
 # Contexto do Projeto — Painel de Conteúdo Instagram
 
-> **Última revisão: 16/11/2026.**
+> **Última revisão: 28/11/2026.**
 > Este arquivo é lido por pessoas **e pelo Modo Automático** (`api/auto-content.js` envia o arquivo inteiro à IA a cada geração, junto com o `voice.md` da marca). Por isso: sem senhas/chaves, curto, e atualizado no mesmo dia em que algo muda. **Campanha com data final vencida vai para "Encerradas" no mesmo dia** — a IA só anuncia o que está em "Ativas".
 
 ## 1. O que é o painel
@@ -81,8 +81,36 @@ Painel web privado de Gilson Caetano para planejar, executar e registrar o Insta
 ## 5. Campanhas
 
 ### Ativas
-**Nenhuma campanha ou promoção ativa informada para novembro/2026.**
-Enquanto o Gilson não definir uma, usar o mix padrão de cada marca (seção 4), sem citar desconto, brinde, preço promocional nem prazo.
+
+#### Academia — "Dezembro por R$ 49,90" (01/12/2026 a 31/12/2026, fecha às 23h59 de 31/12)
+Roteiro enviado pelo Gilson em 28/11/2026. **Não anunciar antes de 01/12.** Sorveteria e GympulsePro: nenhuma campanha ativa; seguir o mix padrão (seção 4), sem desconto, brinde, preço promocional nem prazo.
+
+**Dados da oferta (única fonte; não inventar nada além disto):**
+- Quem fechar o **Plano Anual** em dezembro paga só **R$ 49,90 no 1º mês**. O restante vem a partir de janeiro.
+- Válida **somente para o Plano Anual**, até **31/12**, com **40 vagas**.
+- Plano Anual: **R$ 1.578,90** no total com a promoção (R$ 1.668 sem ela).
+- Cartão em 10x: R$ 49,90 em dezembro + 10 × R$ 152,90 (janeiro a outubro).
+- Boleto 1+7: R$ 49,90 em dezembro + 7 × R$ 218,43 (janeiro a julho).
+- Contato: WhatsApp (42) 99922-2857 · https://wa.me/5542999222857 · site www.planetacorpoclubmais.com.br
+- **Vagas restantes: 40** (informado pelo Gilson em 28/11/2026). Citar só este número; quando ele informar outro, troca aqui.
+
+**Regras da campanha:**
+1. Toda peça de venda mostra o valor (R$ 49,90 no 1º mês) e deixa claro "somente Plano Anual" e "vagas limitadas até 31/12".
+2. Nunca inventar depoimento, número de alunos, resultado ou benefício. Prova social só com material real (fotos, falas autorizadas, equipe, rotina da academia); sem material, falar da rotina e da equipe, nunca de aluna fictícia.
+3. Toda legenda termina com **uma** chamada só: WhatsApp, "comente DEZEMBRO" (a equipe manda o link do WhatsApp por DM no mesmo dia) ou "link na bio".
+4. Tom: mais direto sobre a oferta, com energia, mas dentro da voz da marca (`voice.md`): acolhedor, sem linguagem fitness agressiva, sem emoji de fogo ou músculo. Escrever "desde 1998", sem calcular a idade.
+5. Formatos no Modo Automático: os de sempre (Post estático na quinta + Stories). Reels e carrosséis da campanha saem pelo "Gerar nova postagem" no editor do card ou pelo Claude, por pedido.
+
+**Cronograma (fase pela data do post):**
+| Período | Fase | Conteúdo |
+|---|---|---|
+| 01–07/12 | Lançamento | Apresentar a oferta, explicar como funciona e as formas de pagamento (cartão 10x e boleto 1+7). Todo dia. |
+| 08–15/12 | Prova social | Alunos e rotina da academia (só material real) e quebra de objeções ("tá caro", "vou começar em janeiro"). Cerca de 3x por semana. |
+| 16–23/12 | Urgência | Contagem de vagas (só o número informado acima) e prazo, "últimas vagas". Todo dia a partir de 22/12. |
+| 24–25/12 | Natal | O roteiro não prevê peça de venda: conteúdo leve de Natal, sem oferta. |
+| 26–31/12 | Última chamada | "Últimos dias", fechamento às 23h59 de 31/12. Todo dia. |
+
+Stories todos os dias (enquete, caixa de perguntas ou contagem regressiva, com chamada para o WhatsApp). Os demais slots da Academia seguem o mix da seção 4 (humanização, modalidade, diferenciais).
 
 ### Encerradas — NÃO anunciar
 | Marca | Campanha | Período |
@@ -151,5 +179,18 @@ Quando o Gilson pedir "gera o conteúdo de [dia]":
 3. Passar as legendas pelo `/ig-human` (tira travessão, caracteres invisíveis e vocabulário de IA). Para Post, conferir a primeira linha com `/ig-caption` (o feed só mostra ~125 caracteres).
 4. Atualizar o `index.html` e validar a sintaxe do JavaScript antes de commitar.
 5. Commit com mensagem clara (ex.: "conteudo 05/11 - ...") e push na `main`.
+
+### Campanha "Dezembro por R$ 49,90" — comandos no chat
+Na campanha de dezembro da Academia (seção 5), o Claude atua como gestor de redes sociais e entrega o texto pronto para postar, com pouca explicação, revisado para soar humano e com os valores conferidos:
+- `/semana`: calendário da semana (formatos, dias, horários, tema de cada post).
+- `/reel [tema]`: roteiro com gancho nos 3 primeiros segundos, fala, texto na tela e legenda.
+- `/carrossel [tema]`: texto slide a slide (capa que dá vontade de passar) + legenda.
+- `/stories [dia]`: sequência de stories do dia com figurinha (enquete, caixa de perguntas ou contagem regressiva) e chamada para o WhatsApp.
+- `/legenda [descrição]`: gancho, corpo curto, uma chamada e até 5 hashtags.
+- `/resposta [comentário ou DM]`: resposta pronta para dúvidas (valores, pagamento, vagas) e objeções ("tá caro", "vou começar em janeiro").
+- `/vagas [número]`: atualiza "Vagas restantes" na seção 5 deste arquivo (commit + push) e gera o aviso de urgência (stories + post).
+- `/relatorio`: recebe os números do Insights (alcance, salvamentos, compartilhamentos, cliques no link/WhatsApp, conversas iniciadas, matrículas do Plano Anual) e diz o que funcionou, o que parar e o que repetir.
+
+Frequência sugerida pelo roteiro: 3 a 4 posts no feed por semana (alternando Reel e carrossel), Stories todo dia, comentários e DMs respondidos no mesmo dia.
 
 As skills `ig-*` ficam em `.claude/skills/` (pacote instagram-agent-skill, MIT). Elas procuram a voz em `~/.claude/instagram/voice.md`; neste projeto a voz é por marca, então sempre passar o caminho do `voice.md` da marca no pedido.
