@@ -134,9 +134,33 @@
     return Date.parse(`${dataIso}T${pad(Number(m[1]))}:${m[2]}:00-03:00`);
   }
 
+  // A Zernio recusa conteúdo idêntico (mesma mídia e mesmo texto) enquanto outro igual está agendado
+  // ou foi publicado há menos de 24h. As ocorrências de uma programação repetem a mesma imagem, então
+  // a próxima igual só é enviada depois que a anterior saiu, e a recusa vira pendência, não erro final.
+  const JANELA_REPETIDO_MS = 24 * 3600000;
+  const AVISO_REPETIDO = 'Mesma imagem e texto já agendados ou publicados há menos de 24h (a Zernio recusa repetido). Este post é agendado sozinho quando liberar.';
+
+  // Mesma mídia + mesmo texto = mesmo conteúdo para a Zernio
+  function assinaturaConteudo(midia, texto) {
+    return String(midia || '') + '|' + String(texto || '').trim();
+  }
+
+  // Publicação que levou a recusa de repetido (da Zernio ou o aviso acima): pode ser tentada de novo.
+  function recusaRepetido(pub) {
+    return !!(pub && pub.status === 'error' && /already scheduled|posted to this account|recusa repetido/i.test(pub.errorMsg || ''));
+  }
+
+  // Esta publicação ainda prende o conteúdo na Zernio? (agendada, ou publicada há menos de 24h)
+  function conteudoEmUso(pub, agoraMs) {
+    if (!pub || !['sent', 'publishing', 'ok'].includes(pub.status)) return false;
+    const t = Date.parse(pub.scheduledFor || pub.confirmedAt || pub.sentAt || pub.startedAt || '');
+    return t > agoraMs - JANELA_REPETIDO_MS;
+  }
+
   const api = {
     PREFIXO, iso, deslocar, diaSemana, pascoa, feriadosNacionais, ehFeriado,
-    proximasDatas, escolherPelaOrdem, planejarRegra, dataHoraMs
+    proximasDatas, escolherPelaOrdem, planejarRegra, dataHoraMs,
+    JANELA_REPETIDO_MS, AVISO_REPETIDO, assinaturaConteudo, recusaRepetido, conteudoEmUso
   };
   raiz.Programacao = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

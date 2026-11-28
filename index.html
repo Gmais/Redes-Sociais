@@ -27503,6 +27503,13 @@ async function progSalvarFeriados(valor) {
 
 // Agenda na Zernio os posts da programação que já têm imagem e texto: a Zernio publica no horário, sozinha.
 // Não repete o que já foi enviado, publicado ou deu erro, e não agenda horário que já passou.
+// A Zernio recusa conteúdo idêntico enquanto outro igual está agendado ou foi publicado há menos de 24h
+// (programacao.js): a próxima ocorrência igual espera a anterior sair, e o card que já levou essa
+// recusa volta a ser tentado sozinho quando liberar.
+function progAssinatura(card) {
+  const img = getImageData(card.id) || {};
+  return Programacao.assinaturaConteudo(img.zernioUrl || img.fileId || img.viewUrl, card.texto);
+}
 let progAgendando = false;
 async function progAgendarPendentes() {
   if (progAgendando) return;
@@ -27513,15 +27520,28 @@ async function progAgendarPendentes() {
     const agora = Date.now();
     const cards = [];
     ['academia', 'sorveteria', 'gympulse'].forEach(p => CONTENT[p].forEach(c => { if (String(c.id).includes('_prog_')) cards.push(c); }));
+    const quando = (c) => Programacao.dataHoraMs(c.date, c.time);
+    cards.sort((a, b) => (quando(a) || 0) - (quando(b) || 0)); // a ocorrência mais cedo agenda primeiro
+    // Conteúdo que a Zernio ainda considera em uso: agendado ou publicado há menos de 24h.
+    const ocupadas = new Set();
+    cards.forEach(c => { if (Programacao.conteudoEmUso(getPublishData(c.id), agora)) ocupadas.add(progAssinatura(c)); });
     for (const card of cards) {
       const pub = getPublishData(card.id);
-      if (pub && pub.status) continue;
-      const ms = Programacao.dataHoraMs(card.date, card.time);
+      if (pub && pub.status && !Programacao.recusaRepetido(pub)) continue;
+      const ms = quando(card);
       if (!(ms > agora + 60000)) continue;
       if (!hasValidImage(card.id)) continue;
+      const assinatura = progAssinatura(card);
+      if (ocupadas.has(assinatura)) {
+        if (pub && pub.errorMsg !== Programacao.AVISO_REPETIDO) {
+          setPublishData(card.id, { ...pub, errorMsg: Programacao.AVISO_REPETIDO });
+          rerenderPublishBlock(card.id);
+        }
+        continue;
+      }
       await publishToInstagram(card.id, new Date(ms).toISOString());
       const depois = getPublishData(card.id);
-      if (depois && depois.status === 'sent') agendados++; else falhas++;
+      if (depois && depois.status === 'sent') { agendados++; ocupadas.add(assinatura); } else falhas++;
       await new Promise(r => setTimeout(r, 1500));
     }
   } catch (e) {

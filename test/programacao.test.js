@@ -135,4 +135,20 @@ const tresOpcoes = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
   assert.strictEqual(novos.length, 0, 'opção fixada em dia não marcado não gera post');
 }
 
+{
+  // Conteúdo repetido na Zernio
+  const agora = Date.parse('2026-11-28T12:00:00Z');
+  assert.ok(P.recusaRepetido({ status: 'error', errorMsg: 'Zernio recusou: This exact content is already scheduled, publishing, or was posted to this account within the last 24 hours.' }));
+  assert.ok(P.recusaRepetido({ status: 'error', errorMsg: P.AVISO_REPETIDO }), 'o aviso do painel continua sendo recusa de repetido');
+  assert.ok(!P.recusaRepetido({ status: 'error', errorMsg: 'media URL inválida' }), 'outro erro não é reenviado');
+  assert.ok(!P.recusaRepetido({ status: 'sent' }));
+  assert.ok(P.conteudoEmUso({ status: 'sent', scheduledFor: '2026-12-06T13:00:00.000Z' }, agora), 'agendado no futuro prende');
+  assert.ok(P.conteudoEmUso({ status: 'ok', scheduledFor: '2026-11-28T09:00:00.000Z' }, agora), 'publicado há 3h prende');
+  assert.ok(!P.conteudoEmUso({ status: 'ok', scheduledFor: '2026-11-22T13:00:00.000Z' }, agora), 'publicado há 6 dias libera');
+  assert.ok(!P.conteudoEmUso({ status: 'error' }, agora));
+  assert.ok(!P.conteudoEmUso({ status: 'ok' }, agora), 'sem data não prende');
+  assert.strictEqual(P.assinaturaConteudo('u', ' a '), P.assinaturaConteudo('u', 'a'));
+  assert.notStrictEqual(P.assinaturaConteudo('u1', ''), P.assinaturaConteudo('u2', ''));
+}
+
 console.log('programacao: ok');

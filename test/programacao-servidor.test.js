@@ -229,6 +229,51 @@ assert.strictEqual(S.hojeBR(Date.parse('2026-11-23T02:30:00Z')), '2026-11-22', '
   assert.deepStrictEqual(banco.zernio[0].corpo.platforms[0].platformSpecificData, { contentType: 'story' });
 }
 
+// 15. Recusa de conteúdo repetido: espera o igual anterior sair (24h) e então reenvia sozinho
+const Programacao_AVISO = require('../programacao.js').AVISO_REPETIDO;
+{
+  const ID_ANTES = 'so_prog_dom_20261122';
+  const ID_DEPOIS = 'so_prog_dom_20261129';
+  const URL = 'https://img.exemplo.com/igual.jpg';
+  const cardDom = (date) => ({ date, time: '10h00', format: 'Story', title: 'Domingo', texto: '', secoes: [] });
+  const banco = criarBanco({
+    programacao: { regras: [], feriadosExtras: [] },
+    edits: { [ID_ANTES]: cardDom('2026-11-22'), [ID_DEPOIS]: cardDom('2026-11-29') },
+    images: { [ID_ANTES]: { status: 'ok', zernioUrl: URL }, [ID_DEPOIS]: { status: 'ok', zernioUrl: URL } },
+    published: {
+      // o igual anterior saiu no sábado 28/11 às 06h de Brasília (09h UTC)
+      [ID_ANTES]: { status: 'ok', scheduledFor: '2026-11-28T09:00:00.000Z' },
+      [ID_DEPOIS]: { status: 'error', errorMsg: 'Zernio recusou: This exact content is already scheduled, publishing, or was posted to this account within the last 24 hours.' }
+    }
+  });
+  // Sábado 28/11 12h UTC: o de domingo já entra na janela (amanhã), mas o igual saiu há 3h
+  const r1 = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: Date.parse('2026-11-28T12:00:00Z'), pausa: 0 });
+  assert.strictEqual(r1.aguardando, 1);
+  assert.strictEqual(banco.zernio.length, 0, 'não reenvia enquanto o igual está nas últimas 24h');
+  assert.strictEqual(banco.linhas.published[ID_DEPOIS].errorMsg, Programacao_AVISO, 'o card mostra o aviso claro');
+  // Domingo 29/11 09h30 UTC (06h30 de Brasília): passaram 24h30, o card recusado é reenviado e vira "sent"
+  const r2 = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: Date.parse('2026-11-29T09:30:00Z'), pausa: 0 });
+  assert.strictEqual(r2.agendados, 1, 'a recusa de repetido é tentada de novo');
+  assert.strictEqual(banco.zernio.length, 1);
+  assert.strictEqual(banco.linhas.published[ID_DEPOIS].status, 'sent');
+}
+
+// 16. Duas ocorrências iguais pendentes: só a mais cedo vai; a outra espera
+{
+  const URL = 'https://img.exemplo.com/diaria.jpg';
+  const card = (date) => ({ date, time: '10h00', format: 'Story', title: 'Diária', texto: '', secoes: [] });
+  const banco = criarBanco({
+    programacao: { regras: [], feriadosExtras: [] },
+    edits: { so_prog_d_20261124: card('2026-11-24'), so_prog_d_20261123: card('2026-11-23') },
+    images: { so_prog_d_20261124: { status: 'ok', zernioUrl: URL }, so_prog_d_20261123: { status: 'ok', zernioUrl: URL } }
+  });
+  const r = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: Date.parse('2026-11-23T03:30:00Z'), pausa: 0 });
+  assert.strictEqual(r.agendados, 1);
+  assert.strictEqual(r.aguardando, 1);
+  assert.strictEqual(banco.zernio[0].corpo.scheduledFor, '2026-11-23T13:00:00.000Z', 'a de 23/11 vai primeiro');
+  assert.strictEqual(banco.linhas.published.so_prog_d_20261124, undefined, 'a de 24/11 nem foi marcada como erro');
+}
+
 console.log('programacao-servidor: ok');
 })().catch((e) => {
   console.error(e);
