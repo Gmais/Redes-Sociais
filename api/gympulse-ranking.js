@@ -256,7 +256,7 @@ async function publicarMensal(body, res) {
       await setLogEntry(key, { status: 'publishing', feitos });
     }
     const postIds = telas.map((t) => feitos[t.tela]);
-    await setLogEntry(key, { status: 'sent', theme: tipoRanking(body), variante, feitos, postIds });
+    await setLogEntry(key, { status: 'sent', theme: tipoRanking(body), variante, feitos, postIds, inicio: new Date(horarios[0]).toISOString() }); // inicio: o painel mostra o card nesse dia/hora
     res.status(200).json({ ok: true, status: 'sent', variante, telas: telas.map((t) => t.tela), postIds });
   } catch (e) {
     console.error('[gympulse-ranking mensal]', e);

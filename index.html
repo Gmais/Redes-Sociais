@@ -25824,6 +25824,32 @@ function rankingsAutomaticos(hoje, dias){
   }
   return out;
 }
+// Rankings já enviados (inclusive disparos manuais fora do calendário), lidos do log: aparecem
+// no dia/hora do primeiro Story (entry.inicio; registros antigos sem ele usam a hora do envio).
+function rankingsDoLog(hoje){
+  const out = [];
+  Object.entries(window.RANKING_LOG || {}).forEach(([key, e]) => {
+    const m = /^planeta-corpo-(mensal|semanal)-(\d{4}-\d{2}(?:-\d{2})?)$/.exec(key);
+    if (!m || !e) return;
+    const quando = Date.parse(e.inicio || e.at || '');
+    if (!quando) return;
+    const br = new Date(quando - 3 * 3600000); // Brasília, UTC-3
+    const date = br.toISOString().slice(0, 10);
+    if (date < hoje) return;
+    const time = String(br.getUTCHours()).padStart(2, '0') + 'h' + String(br.getUTCMinutes()).padStart(2, '0');
+    const tipo = m[1];
+    out.push({ id: 'rk-' + tipo + '-' + m[2], date, time, tipo, key, ref: m[2], foto: tipo === 'semanal' ? rkFotoDaSemana(m[2]) : undefined });
+  });
+  return out;
+}
+// Agendados + enviados, um card por ranking (o enviado vale: dia/hora reais)
+function rankingsParaExibir(hoje, dias){
+  const porChave = new Map();
+  rankingsAutomaticos(hoje, dias).forEach(rk => porChave.set(rk.key, rk));
+  rankingsDoLog(hoje).forEach(rk => porChave.set(rk.key, rk));
+  return Array.from(porChave.values());
+}
+
 function rankingCardHTML(rk){
   const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
   const log = (window.RANKING_LOG || {})[rk.key];
@@ -25883,7 +25909,7 @@ function renderPanel(profile){
   if (profile === 'academia') {
     const ultimo = Object.keys(groups).sort().pop() || today;
     const dias = Math.max(7, Math.round((Date.parse(ultimo+'T12:00:00Z') - Date.parse(today+'T12:00:00Z')) / 86400000));
-    rankingsAutomaticos(today, dias).forEach(rk => { (rankingsPorDia[rk.date] = rankingsPorDia[rk.date] || []).push(rk); });
+    rankingsParaExibir(today, dias).forEach(rk => { (rankingsPorDia[rk.date] = rankingsPorDia[rk.date] || []).push(rk); });
   }
   let html='';
   Array.from(new Set([...Object.keys(groups), ...Object.keys(rankingsPorDia)])).sort().forEach(date=>{
