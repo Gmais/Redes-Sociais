@@ -38,7 +38,7 @@ const base = (extra = {}) => Object.assign({
   // 3. Telas na ordem dos Stories; nível vazio não vira Story
   const { variante, telas } = await M.renderRankingMensal(base());
   assert.strictEqual(variante, 'claro');
-  assert.deepStrictEqual(telas.map((t) => t.tela), ['capa', 'geral', 'beginner', 'amateur', 'professional']);
+  assert.deepStrictEqual(telas.map((t) => t.tela), ['capa', 'beginner', 'amateur', 'professional', 'geral', 'encerramento'], 'níveis, geral por último e o convite');
   telas.forEach((t) => {
     assert.strictEqual(t.png.slice(1, 4).toString(), 'PNG');
     assert.strictEqual(t.png.readUInt32BE(16), 1080);
@@ -75,8 +75,8 @@ const base = (extra = {}) => Object.assign({
   const r1 = await chamar(base());
   assert.strictEqual(r1.code, 200, JSON.stringify(r1.body));
   assert.strictEqual(r1.body.status, 'sent');
-  assert.deepStrictEqual(r1.body.postIds, ['p1', 'p2', 'p3', 'p4', 'p5']);
-  assert.strictEqual(posts.length, 5);
+  assert.deepStrictEqual(r1.body.postIds, ['p1', 'p2', 'p3', 'p4', 'p5', 'p6']);
+  assert.strictEqual(posts.length, 6);
   posts.forEach((p) => {
     assert.strictEqual(p.platforms[0].platformSpecificData.contentType, 'story');
     assert.strictEqual(p.platforms[0].accountId, '6ace80c0a737012bc49cb80c', 'conta da Academia');
@@ -88,17 +88,19 @@ const base = (extra = {}) => Object.assign({
     assert.strictEqual(intervalo % 1000, 0, 'em segundos inteiros');
   }
   assert.ok(posts[0].mediaItems[0].url.endsWith('-capa.png'), 'a capa vai primeiro');
+  assert.ok(posts[4].mediaItems[0].url.endsWith('-geral.png'), 'o ranking geral vem depois dos níveis');
+  assert.ok(posts[5].mediaItems[0].url.endsWith('-encerramento.png'), 'o convite fecha a sequência');
 
   // 5. Mesma chave de novo: não publica duas vezes
   const r2 = await chamar(base());
   assert.strictEqual(r2.body.duplicate, true);
-  assert.strictEqual(posts.length, 5);
+  assert.strictEqual(posts.length, 6);
 
   // 6. Modo render: devolve as imagens sem tocar na Zernio
   const r3 = await chamar(base({ idempotencyKey: 'planeta-corpo-mensal-2026-12', month: '2026-12', mode: 'render' }));
   assert.strictEqual(r3.body.variante, 'escuro');
-  assert.strictEqual(r3.body.pngs.length, 5);
-  assert.strictEqual(posts.length, 5);
+  assert.strictEqual(r3.body.pngs.length, 6);
+  assert.strictEqual(posts.length, 6);
 
   // ── Ranking da semana ──────────────────────────────────────────────────────
   const semana = (extra = {}) => base(Object.assign({
@@ -120,14 +122,14 @@ const base = (extra = {}) => Object.assign({
   // 10. Telas da semana: mesma sequência, sempre na variante escura (painel sobre a foto)
   const sem = await M.renderRankingMensal(semana());
   assert.strictEqual(sem.variante, 'escuro');
-  assert.deepStrictEqual(sem.telas.map((t) => t.tela), ['capa', 'geral', 'beginner', 'amateur', 'professional']);
+  assert.deepStrictEqual(sem.telas.map((t) => t.tela), ['capa', 'beginner', 'amateur', 'professional', 'geral', 'encerramento']);
 
   // 11. Publicação da semana: o primeiro Story nunca antes de sábado 12h15 (Brasília); log "semanal"
   const antes = posts.length;
   const r4 = await chamar(semana());
   assert.strictEqual(r4.code, 200, JSON.stringify(r4.body));
   const novos = posts.slice(antes);
-  assert.strictEqual(novos.length, 5);
+  assert.strictEqual(novos.length, 6);
   assert.strictEqual(novos[0].scheduledFor, new Date('2030-01-12T12:15:00-03:00').toISOString(), 'sábado 12h15');
   for (let i = 1; i < novos.length; i++) {
     const intervalo = Date.parse(novos[i].scheduledFor) - Date.parse(novos[i - 1].scheduledFor);

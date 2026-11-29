@@ -25812,6 +25812,10 @@ function rankingsAutomaticos(hoje, dias){
   const out = [];
   for (let i = 0; i <= dias; i++) {
     const d = rkAddDias(hoje, i);
+    // Diário: segunda a sexta, à noite (cron 22h-23h59 de Brasília)
+    if (rkDiaSemana(d) >= 1 && rkDiaSemana(d) <= 5) {
+      out.push({ id: 'rk-diario-' + d, date: d, time: '22h00', tipo: 'diario', key: 'planeta-corpo-' + d, ref: d });
+    }
     if (d.slice(8) === '01' && d >= RANKING_INICIO.mensal) {
       const [y, m] = d.split('-').map(Number);
       const mesAnterior = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
@@ -25829,7 +25833,9 @@ function rankingsAutomaticos(hoje, dias){
 function rankingsDoLog(hoje){
   const out = [];
   Object.entries(window.RANKING_LOG || {}).forEach(([key, e]) => {
-    const m = /^planeta-corpo-(mensal|semanal)-(\d{4}-\d{2}(?:-\d{2})?)$/.exec(key);
+    let m = /^planeta-corpo-(mensal|semanal)-(\d{4}-\d{2}(?:-\d{2})?)$/.exec(key);
+    const d = /^planeta-corpo-(\d{4}-\d{2}-\d{2})$/.exec(key); // diário: planeta-corpo-AAAA-MM-DD
+    if (!m && d) m = [key, 'diario', d[1]];
     if (!m || !e) return;
     const quando = Date.parse(e.inicio || e.at || '');
     if (!quando) return;
@@ -25854,28 +25860,32 @@ function rankingCardHTML(rk){
   const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
   const log = (window.RANKING_LOG || {})[rk.key];
   const st = log && log.status;
+  const diario = rk.tipo === 'diario';
+  const mensal = rk.tipo === 'mensal';
+  // Quantos Stories: o que foi enviado (log) ou o normal (diário 1; semana/mês até 7, nível vazio não sai)
+  const qtd = log && Array.isArray(log.postIds) ? log.postIds.length : (diario ? 1 : 7);
   const cls = st === 'ok' || st === 'sent' ? ' published' : st === 'error' ? ' unverified' : ' ready';
-  const status = st === 'sent' || st === 'ok' ? '✅ Enviado à Zernio: os 6 Stories foram agendados.'
+  const status = st === 'sent' || st === 'ok' ? (diario ? '✅ Enviado à Zernio: o Story foi publicado.' : '✅ Enviado à Zernio: os ' + qtd + ' Stories foram agendados.')
     : st === 'error' ? '⚠️ Deu erro no envio: ' + escHtmlRk(log.errorMessage || 'veja com o Claude') + '. O sistema tenta de novo 1 hora depois.'
     : st === 'publishing' ? '⏳ Enviando agora…'
     : '🕒 Agendado: sai sozinho, não precisa fazer nada.';
-  const mensal = rk.tipo === 'mensal';
   const [ry, rm] = rk.ref.split('-').map(Number);
-  const titulo = mensal
-    ? `🏆 Ranking mensal GymPulse — ${MESES[rm - 1]} ${ry}`
-    : `🏆 Ranking semanal GymPulse — semana de ${Number(rk.ref.slice(8))}/${rk.ref.slice(5,7)}`;
-  const quando = mensal ? 'a partir das 10h (entre 10h e 11h)' : 'a partir das 12h15';
-  const fundo = mensal
-    ? `Visual ${rm % 2 === 1 ? 'claro' : 'escuro'} (claro nos meses ímpares, escuro nos pares).`
-    : `Fundo desta semana: foto ${rk.foto} do rodízio.`;
-  const thumb = !mensal ? `<img src="/assets/ranking-semanal/fundo-${rk.foto}.png" alt="Foto de fundo" style="width:120px;border-radius:10px;margin-top:10px">` : '';
+  const dm = Number(rk.ref.slice(8)) + '/' + rk.ref.slice(5, 7);
+  const titulo = diario ? `🏆 Ranking do dia GymPulse — ${dm}`
+    : mensal ? `🏆 Ranking mensal GymPulse — ${MESES[rm - 1]} ${ry}`
+    : `🏆 Ranking semanal GymPulse — semana de ${dm}`;
+  const detalhe = diario
+    ? 'Sai sozinho à noite (entre 22h e 23h59), de segunda a sexta: um Story com o top 10 do dia, se pelo menos 3 alunos treinaram com o GymPulse. Os dados vêm do GymPulse na hora do envio.'
+    : 'Sai ' + (mensal ? 'a partir das 10h (entre 10h e 11h)' : 'a partir das 12h15') + ': capa, os níveis Beginner, Amateur, Elite e Professional, o ranking geral por último (top 10 com avatar, nome e pontos) e um convite final para mais alunos participarem do GymPulse. De 4 a 6 minutos entre um Story e outro. Os dados vêm do GymPulse na hora do envio. '
+      + (mensal ? 'Visual ' + (rm % 2 === 1 ? 'claro' : 'escuro') + ' (claro nos meses ímpares, escuro nos pares).' : 'Fundo desta semana: foto ' + rk.foto + ' do rodízio.');
+  const thumb = rk.tipo === 'semanal' ? `<img src="/assets/ranking-semanal/fundo-${rk.foto}.png" alt="Foto de fundo" style="width:120px;border-radius:10px;margin-top:10px">` : '';
   return `
 <div class="card" data-p="academia" id="card-${rk.id}">
   <div class="chead" onclick="document.getElementById('card-${rk.id}').classList.toggle('open')">
     <span class="chk" style="visibility:hidden"></span>
     <div class="cmeta">
       <span class="ctag">${rk.time}</span>
-      <span class="cfmt${cls}">STORY ×6</span>
+      <span class="cfmt${cls}">${qtd > 1 ? 'STORY ×' + qtd : 'STORY'}</span>
       <span class="ctitle">${titulo}</span>
     </div>
     <span class="cchev">▼</span>
@@ -25885,7 +25895,7 @@ function rankingCardHTML(rk){
       <div class="blabel" style="color:#e63900">🤖 Publicação automática</div>
       <div class="tbox">${status}
 
-Sai ${quando}: capa, ranking geral e os níveis Beginner, Amateur, Elite e Professional (top 10 com avatar, nome e pontos), com 4 a 6 minutos entre um Story e outro. Os dados vêm do GymPulse na hora do envio. ${fundo}</div>
+${detalhe}</div>
       ${thumb}
     </div>
   </div>
