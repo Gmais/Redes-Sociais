@@ -6,7 +6,7 @@
     },
     "api/gympulse-ranking.js": {
       "maxDuration": 120,
-      "includeFiles": "assets/{fonts,ranking-mensal}/**"
+      "includeFiles": "assets/{fonts,ranking-mensal,ranking-semanal}/**"
     },
     "api/auto-content.js": {
       "maxDuration": 120,
@@ -47,6 +47,14 @@
     {
       "path": "/api/gympulse-ranking?periodo=mensal&tentativa=2",
       "schedule": "0 14 1 * *"
+    },
+    {
+      "path": "/api/gympulse-ranking?periodo=semanal",
+      "schedule": "0 15 * * 6"
+    },
+    {
+      "path": "/api/gympulse-ranking?periodo=semanal&tentativa=2",
+      "schedule": "0 16 * * 6"
     }
   ]
 }

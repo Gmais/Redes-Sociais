@@ -139,7 +139,8 @@ function validate(body) {
   return null;
 }
 
-// ── Ranking do mês: capa + geral + um Story por nível (lib/ranking-mensal.js) ──
+// ── Ranking do mês (dia 1º) e da semana (sábado): capa + geral + um Story por nível ──
+// (lib/ranking-mensal.js). O da semana nunca começa antes de sábado 12h15 (Brasília).
 // Os Stories são agendados na Zernio na ordem, com 4 a 6 minutos (sorteado, em segundos) entre um e
 // outro, para não parecer automático. 6 telas = cerca de 25 min.
 // Se uma execução cair no meio, a seguinte reaproveita as telas já agendadas (log.feitos).
@@ -156,6 +157,16 @@ function horariosDosStories(inicio, quantidade, sortear = Math.random) {
     out.push(t);
   }
   return out;
+}
+
+const tipoRanking = (body) => (body.kind === 'weekly' ? 'semanal' : 'mensal');
+const SEMANAL_A_PARTIR = 'T12:15:00-03:00'; // sábado (weekEnd), 12h15 de Brasília
+
+// Primeiro Story: daqui a 2 minutos; no semanal, não antes de sábado 12h15
+function inicioDosStories(body, agora = Date.now()) {
+  const cedo = agora + ESPERA_PRIMEIRO_MS;
+  if (body.kind !== 'weekly') return cedo;
+  return Math.max(cedo, Date.parse(body.weekEnd + SEMANAL_A_PARTIR));
 }
 
 async function publicarMensal(body, res) {
@@ -184,7 +195,7 @@ async function publicarMensal(body, res) {
         return;
       }
       feitos = (entry && entry.feitos) || {};
-      await setLogEntry(key, { status: 'publishing', theme: 'mensal', feitos });
+      await setLogEntry(key, { status: 'publishing', theme: tipoRanking(body), feitos });
     }
 
     const { variante, telas } = await renderRankingMensal(body);
@@ -200,7 +211,7 @@ async function publicarMensal(body, res) {
       return;
     }
 
-    const horarios = horariosDosStories(Date.now() + ESPERA_PRIMEIRO_MS, telas.length);
+    const horarios = horariosDosStories(inicioDosStories(body), telas.length);
     for (let i = 0; i < telas.length; i++) {
       const tela = telas[i].tela;
       if (feitos[tela]) continue;
@@ -218,7 +229,7 @@ async function publicarMensal(body, res) {
       await setLogEntry(key, { status: 'publishing', feitos });
     }
     const postIds = telas.map((t) => feitos[t.tela]);
-    await setLogEntry(key, { status: 'sent', theme: 'mensal', variante, feitos, postIds });
+    await setLogEntry(key, { status: 'sent', theme: tipoRanking(body), variante, feitos, postIds });
     res.status(200).json({ ok: true, status: 'sent', variante, telas: telas.map((t) => t.tela), postIds });
   } catch (e) {
     console.error('[gympulse-ranking mensal]', e);
@@ -252,7 +263,7 @@ module.exports = async (req, res) => {
     res.status(400).json({ error: 'JSON invalido' });
     return;
   }
-  if (body && body.kind === 'monthly') return publicarMensal(body, res);
+  if (body && (body.kind === 'monthly' || body.kind === 'weekly')) return publicarMensal(body, res);
   const problem = validate(body);
   if (problem) {
     res.status(400).json({ error: problem });

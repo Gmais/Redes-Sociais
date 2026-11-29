@@ -100,6 +100,41 @@ const base = (extra = {}) => Object.assign({
   assert.strictEqual(r3.body.pngs.length, 5);
   assert.strictEqual(posts.length, 5);
 
+  // ── Ranking da semana ──────────────────────────────────────────────────────
+  const semana = (extra = {}) => base(Object.assign({
+    kind: 'weekly', idempotencyKey: 'planeta-corpo-semanal-2030-01-07', weekStart: '2030-01-07', weekEnd: '2030-01-12', month: undefined,
+  }, extra));
+
+  // 7. Validação: a semana começa numa segunda
+  assert.strictEqual(M.validarMensal(semana()), null);
+  assert.ok(M.validarMensal(semana({ weekStart: '2030-01-08' })), 'weekStart que não é segunda');
+  assert.ok(M.validarMensal(semana({ weekEnd: '2030-01-01' })), 'weekEnd antes do início');
+
+  // 8. Rodízio das 4 fotos, semana a semana (30/11/2026 = foto 1)
+  assert.deepStrictEqual(['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28', '2026-11-23'].map(M.fotoDaSemana), [1, 2, 3, 4, 1, 4]);
+
+  // 9. Rótulo da semana, inclusive virando o mês
+  assert.strictEqual(M.rotuloSemana({ weekStart: '2026-11-23', weekEnd: '2026-11-28' }), '23 a 28 de novembro');
+  assert.strictEqual(M.rotuloSemana({ weekStart: '2026-11-30', weekEnd: '2026-12-05' }), '30 de novembro a 5 de dezembro');
+
+  // 10. Telas da semana: mesma sequência, sempre na variante escura (painel sobre a foto)
+  const sem = await M.renderRankingMensal(semana());
+  assert.strictEqual(sem.variante, 'escuro');
+  assert.deepStrictEqual(sem.telas.map((t) => t.tela), ['capa', 'geral', 'beginner', 'amateur', 'professional']);
+
+  // 11. Publicação da semana: o primeiro Story nunca antes de sábado 12h15 (Brasília); log "semanal"
+  const antes = posts.length;
+  const r4 = await chamar(semana());
+  assert.strictEqual(r4.code, 200, JSON.stringify(r4.body));
+  const novos = posts.slice(antes);
+  assert.strictEqual(novos.length, 5);
+  assert.strictEqual(novos[0].scheduledFor, new Date('2030-01-12T12:15:00-03:00').toISOString(), 'sábado 12h15');
+  for (let i = 1; i < novos.length; i++) {
+    const intervalo = Date.parse(novos[i].scheduledFor) - Date.parse(novos[i - 1].scheduledFor);
+    assert.ok(intervalo >= 240000 && intervalo <= 360000);
+  }
+  assert.strictEqual(estado.log['planeta-corpo-semanal-2030-01-07'].theme, 'semanal');
+
   console.log('ranking-mensal: ok');
 })().catch((e) => {
   console.error(e);
