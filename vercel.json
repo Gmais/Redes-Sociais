@@ -17,11 +17,26 @@
     }
   },
   "rewrites": [
-    { "source": "/api/zernio-health", "destination": "/api/zernio?acao=health" },
-    { "source": "/api/zernio-post-status", "destination": "/api/zernio?acao=post-status" },
-    { "source": "/api/zernio-retry-post", "destination": "/api/zernio?acao=retry-post" },
-    { "source": "/api/zernio-cancel-post", "destination": "/api/zernio?acao=cancel-post" },
-    { "source": "/api/zernio-media-upload", "destination": "/api/zernio?acao=media-upload" }
+    {
+      "source": "/api/zernio-health",
+      "destination": "/api/zernio?acao=health"
+    },
+    {
+      "source": "/api/zernio-post-status",
+      "destination": "/api/zernio?acao=post-status"
+    },
+    {
+      "source": "/api/zernio-retry-post",
+      "destination": "/api/zernio?acao=retry-post"
+    },
+    {
+      "source": "/api/zernio-cancel-post",
+      "destination": "/api/zernio?acao=cancel-post"
+    },
+    {
+      "source": "/api/zernio-media-upload",
+      "destination": "/api/zernio?acao=media-upload"
+    }
   ],
   "crons": [
     {
@@ -55,6 +70,22 @@
     {
       "path": "/api/gympulse-ranking?periodo=semanal&tentativa=2",
       "schedule": "0 16 * * 6"
+    },
+    {
+      "path": "/api/gympulse-ranking?periodo=semanal-whats",
+      "schedule": "0 17 * * 6"
+    },
+    {
+      "path": "/api/gympulse-ranking?periodo=semanal-whats&tentativa=2",
+      "schedule": "0 18 * * 6"
+    },
+    {
+      "path": "/api/gympulse-ranking?periodo=mensal-whats",
+      "schedule": "0 15 1 * *"
+    },
+    {
+      "path": "/api/gympulse-ranking?periodo=mensal-whats&tentativa=2",
+      "schedule": "0 16 1 * *"
     }
   ]
 }

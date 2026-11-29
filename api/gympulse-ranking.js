@@ -281,7 +281,9 @@ async function publicarMensal(body, res) {
     }
     const postIds = telas.map((t) => feitos[t.tela]);
     await setLogEntry(key, { status: 'sent', theme: tipoRanking(body), variante, feitos, postIds, marcados, marcacaoRecusada, inicio: inicioAnterior || new Date(horariosPendentes[0] || Date.now()).toISOString() }); // inicio: o painel mostra o card nesse dia/hora
-    res.status(200).json({ ok: true, status: 'sent', variante, telas: telas.map((t) => t.tela), postIds, marcados, marcacaoRecusada });
+    // imagens: link de cada tela enviada agora (o GymPulse manda no WhatsApp de cada aluno a tela em que ele aparece)
+    const imagens = Object.fromEntries(telas.map((t, i) => [t.tela, urls[i]]).filter(([, u]) => u));
+    res.status(200).json({ ok: true, status: 'sent', variante, telas: telas.map((t) => t.tela), postIds, marcados, marcacaoRecusada, imagens });
   } catch (e) {
     console.error('[gympulse-ranking mensal]', e);
     if (mode === 'publish') {

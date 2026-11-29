@@ -80,6 +80,7 @@ const base = (extra = {}) => Object.assign({
   const r1 = await chamar(base());
   assert.strictEqual(r1.code, 200, JSON.stringify(r1.body));
   assert.strictEqual(r1.body.status, 'sent');
+  assert.ok(r1.body.imagens.beginner.endsWith('-beginner.png'), 'devolve o link de cada tela (WhatsApp do GymPulse)');
   assert.deepStrictEqual(r1.body.postIds, ['p1', 'p2', 'p3', 'p4', 'p5', 'p6']);
   assert.strictEqual(posts.length, 6);
   posts.forEach((p) => {
