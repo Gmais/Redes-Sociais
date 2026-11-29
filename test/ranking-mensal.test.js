@@ -137,6 +137,21 @@ const base = (extra = {}) => Object.assign({
   }
   assert.strictEqual(estado.log['planeta-corpo-semanal-2030-01-07'].theme, 'semanal');
 
+  // 12. Reenvio parcial: só as telas que faltam, a partir de agora, mantendo o início original
+  const chave = 'planeta-corpo-semanal-2030-01-14';
+  estado.log[chave] = { status: 'error', inicio: '2030-01-19T15:15:00.000Z', at: new Date(0).toISOString(),
+    feitos: { capa: 'a1', beginner: 'a2', amateur: 'a3', professional: 'a4', geral: 'a5' } };
+  const antes2 = posts.length;
+  const agora = Date.now();
+  const r6 = await chamar(semana({ idempotencyKey: chave, weekStart: '2030-01-14', weekEnd: '2030-01-19' }));
+  assert.strictEqual(r6.code, 200, JSON.stringify(r6.body));
+  const enviados = posts.slice(antes2);
+  assert.strictEqual(enviados.length, 1, 'só o convite que faltava');
+  assert.ok(enviados[0].mediaItems[0].url.endsWith('-encerramento.png'));
+  assert.deepStrictEqual(r6.body.postIds.slice(0, 5), ['a1', 'a2', 'a3', 'a4', 'a5']);
+  assert.strictEqual(estado.log[chave].inicio, '2030-01-19T15:15:00.000Z', 'o início original fica');
+  assert.ok(Date.parse(enviados[0].scheduledFor) >= agora, 'agendado a partir de agora');
+
   console.log('ranking-mensal: ok');
 })().catch((e) => {
   console.error(e);

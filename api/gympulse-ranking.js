@@ -211,6 +211,7 @@ async function publicarMensal(body, res) {
       return;
     }
     let feitos = {};
+    let inicioAnterior = null; // num reenvio, o card do painel continua no horário do 1º Story
     if (mode === 'publish') {
       const entry = (await readLog())[key];
       if (entry && (entry.status === 'sent' || entry.status === 'ok')) {
@@ -222,6 +223,7 @@ async function publicarMensal(body, res) {
         return;
       }
       feitos = (entry && entry.feitos) || {};
+      inicioAnterior = (entry && entry.inicio) || null;
       await setLogEntry(key, { status: 'publishing', theme: tipoRanking(body), feitos });
     }
 
@@ -238,7 +240,10 @@ async function publicarMensal(body, res) {
       return;
     }
 
-    const horarios = horariosDosStories(inicioDosStories(body), telas.length);
+    // Horários só para as telas que faltam (num reenvio, as já agendadas ficam como estão)
+    const pendentes = telas.filter((t) => !feitos[t.tela]);
+    const horariosPendentes = horariosDosStories(inicioDosStories(body), pendentes.length);
+    const horarios = telas.map((t) => (feitos[t.tela] ? null : horariosPendentes[pendentes.indexOf(t)]));
     for (let i = 0; i < telas.length; i++) {
       const tela = telas[i].tela;
       if (feitos[tela]) continue;
@@ -256,7 +261,7 @@ async function publicarMensal(body, res) {
       await setLogEntry(key, { status: 'publishing', feitos });
     }
     const postIds = telas.map((t) => feitos[t.tela]);
-    await setLogEntry(key, { status: 'sent', theme: tipoRanking(body), variante, feitos, postIds, inicio: new Date(horarios[0]).toISOString() }); // inicio: o painel mostra o card nesse dia/hora
+    await setLogEntry(key, { status: 'sent', theme: tipoRanking(body), variante, feitos, postIds, inicio: inicioAnterior || new Date(horariosPendentes[0] || Date.now()).toISOString() }); // inicio: o painel mostra o card nesse dia/hora
     res.status(200).json({ ok: true, status: 'sent', variante, telas: telas.map((t) => t.tela), postIds });
   } catch (e) {
     console.error('[gympulse-ranking mensal]', e);
