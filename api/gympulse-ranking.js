@@ -169,6 +169,33 @@ function inicioDosStories(body, agora = Date.now()) {
   return Math.max(cedo, Date.parse(body.weekEnd + SEMANAL_A_PARTIR));
 }
 
+// Status real, na Zernio, dos Stories de um ranking já enviado (diagnóstico, só leitura).
+// POST { acao: 'status', idempotencyKey } com o mesmo x-gympulse-secret.
+async function statusRanking(body, res) {
+  const apiKey = process.env.ZERNIO_API_KEY;
+  const entry = (await readLog())[String(body.idempotencyKey || '')];
+  if (!entry) {
+    res.status(404).json({ error: 'chave nao encontrada no log' });
+    return;
+  }
+  const ids = entry.postIds || (entry.postId ? [entry.postId] : []);
+  const stories = [];
+  for (const id of ids) {
+    try {
+      const data = await zernio(`/posts/${id}`, apiKey);
+      const post = data.post || data;
+      const ig = (post.platforms || []).find((p) => p.platform === 'instagram') || {};
+      stories.push({
+        id, status: post.status || null, instagram: ig.status || null, agendado: post.scheduledFor || null,
+        publicadoEm: ig.publishedAt || post.publishedAt || null, erro: ig.errorMessage || null, link: ig.platformPostUrl || null,
+      });
+    } catch (e) {
+      stories.push({ id, erro: String(e.message || e).slice(0, 200) });
+    }
+  }
+  res.status(200).json({ ok: true, log: { status: entry.status, at: entry.at, telas: entry.feitos ? Object.keys(entry.feitos) : null }, stories });
+}
+
 async function publicarMensal(body, res) {
   const problem = validarMensal(body);
   if (problem) {
@@ -263,6 +290,7 @@ module.exports = async (req, res) => {
     res.status(400).json({ error: 'JSON invalido' });
     return;
   }
+  if (body && body.acao === 'status') return statusRanking(body, res);
   if (body && (body.kind === 'monthly' || body.kind === 'weekly')) return publicarMensal(body, res);
   const problem = validate(body);
   if (problem) {
