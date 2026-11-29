@@ -90,11 +90,19 @@
   // Quais posts criar para uma regra nas próximas datas. Não repete data já gerada.
   // O contador "proximo" guarda a posição da próxima opção, e continua de uma geração para a outra.
   // Devolve a regra atualizada (gerados e proximo) e a lista de posts novos.
-  // opcoes.cardFalta(cardId): quando informado, uma data marcada em "gerados" cujo card não existe
-  // (o card não chegou ao banco) é recriada com a mesma opção do rodízio, sem avançar o contador.
-  // Só o servidor usa: ele lê o banco inteiro; o navegador pode ainda não ter sincronizado.
+  // O card pertence à empresa pelo prefixo do ID (ac_prog_..., so_prog_..., gy_prog_...)
+  function cardDaEmpresa(cardId, empresa) {
+    return !!PREFIXO[empresa] && String(cardId || '').startsWith(PREFIXO[empresa] + '_prog_');
+  }
+
+  // Opções, só o servidor usa (ele lê o banco inteiro; o navegador pode ainda não ter sincronizado):
+  // cardFalta(cardId): data marcada em "gerados" cujo card não existe (não chegou ao banco) é recriada
+  //   com a mesma opção do rodízio, sem avançar o contador.
+  // trocar(cardId, data): card de uma data que ficou com o prefixo de outra empresa (a programação mudou
+  //   de empresa depois de criar o card) ganha um ID novo da empresa atual. Devolve { substitui: antigo }.
   function planejarRegra(regra, hojeIso, dias, extras, opcoes) {
     const cardFalta = opcoes && typeof opcoes.cardFalta === 'function' ? opcoes.cardFalta : null;
+    const trocar = opcoes && typeof opcoes.trocar === 'function' ? opcoes.trocar : null;
     const r = Object.assign({}, regra, {
       gerados: Object.assign({}, regra.gerados || {}),
       proximo: Number(regra.proximo) || 0,
@@ -113,7 +121,12 @@
       const livres = r.variantes.filter((v) => v.dia == null);
       const candidatas = fixadas.length ? fixadas : livres;
       if (r.gerados[data]) {
-        if (!cardFalta || !candidatas.length || !cardFalta(r.gerados[data])) continue;
+        const atual = r.gerados[data];
+        const daEmpresa = cardDaEmpresa(atual, r.empresa);
+        const recriar = !!cardFalta && daEmpresa && cardFalta(atual);
+        // Card criado quando a programação era de outra empresa: passa para a empresa atual
+        const trocarEmpresa = !daEmpresa && !!trocar && trocar(atual, data);
+        if (!candidatas.length || !(recriar || trocarEmpresa)) continue;
         // Posição que esta data teve no rodízio: o contador menos as datas do mesmo rodízio geradas depois dela.
         const mesmoRodizio = (d) => {
           const fixas = r.variantes.some((v) => v.dia === diaSemana(d));
@@ -122,7 +135,13 @@
         const depois = Object.keys(r.gerados).filter((d) => d > data && mesmoRodizio(d)).length;
         const contador = fixadas.length ? (r.contadores[dia] || 0) : r.proximo;
         const variante = escolherPelaOrdem(candidatas, Math.max(0, contador - 1 - depois));
-        novos.push({ data, variante, cardId: r.gerados[data], recriado: true });
+        if (recriar) {
+          novos.push({ data, variante, cardId: atual, recriado: true });
+        } else {
+          const cardId = `${prefixo}_prog_${r.id}_${data.replace(/-/g, '')}`;
+          r.gerados[data] = cardId;
+          novos.push({ data, variante, cardId, substitui: atual });
+        }
         continue;
       }
       if (r.pularFeriados && ehFeriado(data, extras)) continue;
@@ -176,7 +195,7 @@
   const api = {
     PREFIXO, iso, deslocar, diaSemana, pascoa, feriadosNacionais, ehFeriado,
     proximasDatas, escolherPelaOrdem, planejarRegra, dataHoraMs,
-    JANELA_REPETIDO_MS, AVISO_REPETIDO, assinaturaConteudo, recusaRepetido, conteudoEmUso
+    JANELA_REPETIDO_MS, AVISO_REPETIDO, assinaturaConteudo, recusaRepetido, conteudoEmUso, cardDaEmpresa
   };
   raiz.Programacao = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

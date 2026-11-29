@@ -51,7 +51,7 @@ const DOMINGO = Date.parse('2026-11-22T11:30:00Z'); // 22/11, 08:30 em Brasília
 const SEGUNDA = Date.parse('2026-11-23T11:30:00Z'); // 23/11, 08:30 em Brasília
 const SEGUNDA_30 = Date.parse('2026-11-30T11:30:00Z');
 const VARIANTE = { id: 'a', titulo: 'Semana 1', texto: 'Texto da semana 1', imagem: 'https://img.exemplo.com/a.jpg' };
-const SEM_CRIAR = { criados: 0, agendados: 0, erros: 0, sem_dados: 0, sem_chave: 0, pendentes_proxima_execucao: 0, aguardando: 0 };
+const SEM_CRIAR = { criados: 0, agendados: 0, erros: 0, sem_dados: 0, sem_chave: 0, pendentes_proxima_execucao: 0, aguardando: 0, trocados: 0, empresa_errada: 0 };
 
 function regra(extra = {}) {
   return Object.assign({
@@ -294,6 +294,61 @@ const Programacao_AVISO = require('../programacao.js').AVISO_REPETIDO;
   const banco2 = criarBanco(Object.assign(PROG(r), { edits: {}, deleted: [ID_PERDIDO] }));
   const res2 = await S.gerarEAgendar({ env: ENV, f: banco2.f, agora: Date.parse('2026-11-29T11:30:00Z'), pausa: 0 });
   assert.strictEqual(res2.criados, 0, 'card apagado não é recriado');
+}
+
+// 18. Programação mudou de Academia para Sorveteria: o card futuro com prefixo "ac" é cancelado na
+//     conta da Academia, passa para "so" (mantendo o texto editado) e é agendado na Sorveteria.
+{
+  const ANTIGO = 'ac_prog_dom_20261129';
+  const NOVO = 'so_prog_dom_20261129';
+  const r = regra({ id: 'dom', nome: 'Domingo Açaí', empresa: 'sorveteria', dias: [0], hora: '11:30', formato: 'Story',
+    gerados: { '2026-11-29': ANTIGO }, proximo: 1 });
+  const banco = criarBanco(Object.assign(PROG(r), {
+    edits: { [ANTIGO]: { date: '2026-11-29', time: '11h30', format: 'Story', title: 'Açaí 1', texto: 'editado', secoes: [] } },
+    images: { [ANTIGO]: { status: 'ok', zernioUrl: 'https://img.exemplo.com/acai.jpg' } },
+    published: { [ANTIGO]: { status: 'sent', postId: 'zAntigo', scheduledFor: '2026-11-29T14:30:00.000Z' } }
+  }));
+  const res = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: Date.parse('2026-11-29T12:00:00Z'), pausa: 0 });
+  assert.strictEqual(res.trocados, 1);
+  assert.strictEqual(banco.zernio[0].corpo, undefined, 'primeiro a Zernio recebe o cancelamento (DELETE, sem corpo)');
+  assert.strictEqual(banco.linhas.published[ANTIGO].status, 'error');
+  assert.ok(Object.values(banco.linhas.deleted).includes(ANTIGO), 'card antigo apagado');
+  assert.strictEqual(banco.linhas.edits[NOVO].texto, 'editado', 'o card novo mantém o texto editado');
+  assert.strictEqual(banco.linhas.programacao.regras[0].gerados['2026-11-29'], NOVO);
+  assert.strictEqual(res.agendados, 1, 'o card novo é agendado');
+  assert.deepStrictEqual(banco.zernio[1].corpo.platforms[0].accountId, '6a3916335f7d1751ab4afbe3', 'na conta da Sorveteria');
+}
+
+// 19. Se a Zernio não cancela, nada é trocado e o card antigo não é reagendado
+{
+  const ANTIGO = 'ac_prog_dom_20261129';
+  const r = regra({ id: 'dom', nome: 'Domingo Açaí', empresa: 'sorveteria', dias: [0], hora: '11:30', formato: 'Story',
+    gerados: { '2026-11-29': ANTIGO }, proximo: 1 });
+  const banco = criarBanco(Object.assign(PROG(r), {
+    edits: { [ANTIGO]: { date: '2026-11-29', time: '11h30', format: 'Story', title: 'Açaí 1', texto: '', secoes: [] } },
+    images: { [ANTIGO]: { status: 'ok', zernioUrl: 'https://img.exemplo.com/acai.jpg' } },
+    published: { [ANTIGO]: { status: 'sent', postId: 'zAntigo', scheduledFor: '2026-11-29T14:30:00.000Z' } }
+  }), [{ status: 500, body: { error: 'fora do ar' } }]);
+  const res = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: Date.parse('2026-11-29T12:00:00Z'), pausa: 0 });
+  assert.strictEqual(res.trocados, 0);
+  assert.strictEqual(res.erros, 1);
+  assert.strictEqual(banco.linhas.programacao.regras[0].gerados['2026-11-29'], ANTIGO, 'a data continua com o card antigo para tentar de novo');
+  assert.strictEqual(banco.zernio.length, 1, 'só a tentativa de cancelar');
+  assert.ok(banco.linhas.published[ANTIGO].cancelErro.includes('fora do ar'));
+}
+
+// 20. Trava: card "ac" de programação da Sorveteria com erro antigo nunca é agendado
+{
+  const ANTIGO = 'ac_prog_dom_20261130';
+  const r = regra({ id: 'dom', empresa: 'sorveteria', dias: [5], gerados: {}, proximo: 0 });
+  const banco = criarBanco(Object.assign(PROG(r), {
+    edits: { [ANTIGO]: { date: '2026-11-30', time: '10h00', format: 'Story', title: 'x', texto: '', secoes: [] } },
+    images: { [ANTIGO]: { status: 'ok', zernioUrl: 'https://img.exemplo.com/x.jpg' } },
+    published: { [ANTIGO]: { status: 'error', errorMsg: 'Zernio recusou: This exact content is already scheduled, publishing, or was posted to this account within the last 24 hours.' } }
+  }));
+  const res = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: Date.parse('2026-11-29T12:00:00Z'), pausa: 0 });
+  assert.strictEqual(res.empresa_errada, 1);
+  assert.strictEqual(banco.zernio.length, 0);
 }
 
 console.log('programacao-servidor: ok');

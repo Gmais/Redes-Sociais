@@ -27342,7 +27342,9 @@ function progLerFormulario() {
 }
 
 function progNovaRegra() {
-  progEditando = { id: null, nome: '', empresa: 'academia', dias: [1], hora: '09:00', formato: 'Post', pularFeriados: true, ativa: true };
+  // Empresa já vem a da aba aberta (antes vinha sempre Academia, e posts da Sorveteria saíram na conta da Academia)
+  const empresa = PROG_EMPRESAS.some(e => e[0] === activeProfile) ? activeProfile : 'academia';
+  progEditando = { id: null, nome: '', empresa, dias: [1], hora: '09:00', formato: 'Post', pularFeriados: true, ativa: true };
   progOpcoes = [progOpcaoVazia()];
   progRender();
 }
@@ -27451,7 +27453,11 @@ async function progSalvarRegra() {
   const criados = progGerarJanela(7, true);
   progEditando = null;
   progRender();
-  showToast('✅ Programação salva' + (criados ? ': ' + criados + ' post(s) criado(s) no calendário para a próxima semana' : '. Nenhum post novo: a próxima semana já está criada.'));
+  if (existente && existente.empresa !== nova.empresa) {
+    showToast('✅ Programação salva. Os posts já criados não serão publicados na empresa antiga: às 08h30 eles passam para a nova empresa e o agendamento antigo é cancelado.');
+    return;
+  }
+  showToast('✅ Programação salva' +(criados ? ': ' + criados + ' post(s) criado(s) no calendário para a próxima semana' : '. Nenhum post novo: a próxima semana já está criada.'));
 }
 
 function progResumo(r) {
@@ -27528,6 +27534,10 @@ async function progAgendarPendentes() {
     for (const card of cards) {
       const pub = getPublishData(card.id);
       if (pub && pub.status && !Programacao.recusaRepetido(pub)) continue;
+      // Trava: card criado quando a programação era de outra empresa nunca é agendado
+      // (o cron do servidor passa esse card para a empresa certa e cancela o agendamento antigo).
+      const regraDoCard = PROG.regras.find(r => r.id === String(card.id).split('_')[2]);
+      if (regraDoCard && !Programacao.cardDaEmpresa(card.id, regraDoCard.empresa)) continue;
       const ms = quando(card);
       if (!(ms > agora + 60000)) continue;
       if (!hasValidImage(card.id)) continue;
