@@ -51,7 +51,7 @@ const DOMINGO = Date.parse('2026-11-22T11:30:00Z'); // 22/11, 08:30 em Brasília
 const SEGUNDA = Date.parse('2026-11-23T11:30:00Z'); // 23/11, 08:30 em Brasília
 const SEGUNDA_30 = Date.parse('2026-11-30T11:30:00Z');
 const VARIANTE = { id: 'a', titulo: 'Semana 1', texto: 'Texto da semana 1', imagem: 'https://img.exemplo.com/a.jpg' };
-const SEM_CRIAR = { criados: 0, agendados: 0, erros: 0, sem_dados: 0, sem_chave: 0, pendentes_proxima_execucao: 0, aguardando: 0, trocados: 0, empresa_errada: 0 };
+const SEM_CRIAR = { criados: 0, agendados: 0, erros: 0, sem_dados: 0, sem_chave: 0, pendentes_proxima_execucao: 0, aguardando: 0, trocados: 0, empresa_errada: 0, cancelados: 0 };
 
 function regra(extra = {}) {
   return Object.assign({
@@ -349,6 +349,26 @@ const Programacao_AVISO = require('../programacao.js').AVISO_REPETIDO;
   const res = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: Date.parse('2026-11-29T12:00:00Z'), pausa: 0 });
   assert.strictEqual(res.empresa_errada, 1);
   assert.strictEqual(banco.zernio.length, 0);
+}
+
+// 21. Card apagado no painel com post ainda agendado: o cron cancela na Zernio da conta do card
+{
+  const APAGADO = 'ac_prog_dom_20261129';
+  const banco = criarBanco({
+    programacao: { regras: [], feriadosExtras: [] },
+    deleted: [APAGADO, 'so_velho_1'],
+    published: {
+      [APAGADO]: { status: 'sent', postId: 'zFuturo', scheduledFor: '2026-11-29T14:30:00.000Z' },
+      so_velho_1: { status: 'sent', postId: 'zPassado', scheduledFor: '2026-11-20T14:30:00.000Z' }
+    }
+  });
+  const res = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: Date.parse('2026-11-29T12:30:00Z'), pausa: 0 });
+  assert.strictEqual(res.cancelados, 1, 'só o agendamento futuro é cancelado');
+  assert.strictEqual(banco.zernio.length, 1);
+  assert.strictEqual(banco.zernio[0].headers.Authorization, 'Bearer chave-zernio');
+  assert.strictEqual(banco.linhas.published[APAGADO].status, 'error');
+  assert.ok(banco.linhas.published[APAGADO].errorMsg.includes('apagado'));
+  assert.strictEqual(banco.linhas.published.so_velho_1.status, 'sent', 'post que já passou não é tocado');
 }
 
 console.log('programacao-servidor: ok');

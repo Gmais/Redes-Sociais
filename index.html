@@ -27089,11 +27089,27 @@ function executeClone() {
 
 
 // ── EXCLUIR CARD ──
-function deleteCard(id, profile) {
+async function deleteCard(id, profile) {
   const item = CONTENT[profile].find(c => c.id === id);
   if (!item) return;
   const ok = confirm('🗑️ Excluir este card?\n\n"' + item.title + '"\n\nEssa ação não pode ser desfeita.');
   if (!ok) return;
+  // Post ainda agendado na Zernio: cancela antes (apagar só o card deixava o post sair no horário).
+  const pub = getPublishData(id);
+  if (pub && pub.status === 'sent' && pub.postId && isScheduledFuture(pub)) {
+    try {
+      const resp = await fetch('/api/zernio?acao=cancel-post', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile, postId: pub.postId })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || 'Falha ao cancelar o agendamento.');
+    } catch (e) {
+      // O card não é apagado: o cron só cancela agendamento de card apagado uma vez por dia (08h30).
+      showToast('⚠️ Card não excluído: o agendamento na Zernio não foi cancelado (' + e.message + ')');
+      return;
+    }
+  }
   const idx = CONTENT[profile].findIndex(c => c.id === id);
   if (idx > -1) {
     CONTENT[profile].splice(idx, 1);
