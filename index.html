@@ -25794,6 +25794,79 @@ async function toggleAutoMode(profile){
   }
 }
 
+// ── Rankings do GymPulse (automáticos) ────────────────────────────────────
+// O ranking mensal (dia 1º, 10h) e o semanal (sábado, 12h15) são publicados pelo servidor
+// (api/gympulse-ranking.js + cron), sem card no painel. Aqui eles só APARECEM no calendário da
+// Academia, como aviso: não entram nas estatísticas, no histórico nem no Modo Automático, e não
+// têm botão de publicar (quem publica é o servidor). O status vem de gympulse_ranking_log.
+const RANKING_INICIO = { mensal: '2026-12-01', semanal: '2026-12-05' };
+const RANKING_FOTO_BASE = '2026-11-30'; // mesmo rodízio de lib/ranking-mensal.js (fotoDaSemana)
+function rkAddDias(ds, n){ const [y,m,d]=ds.split('-').map(Number); return new Date(Date.UTC(y,m-1,d+n)).toISOString().slice(0,10); }
+function rkDiaSemana(ds){ return new Date(ds+'T12:00:00Z').getUTCDay(); }
+function rkFotoDaSemana(segunda){
+  const semanas = Math.floor((Date.parse(segunda+'T12:00:00Z') - Date.parse(RANKING_FOTO_BASE+'T12:00:00Z')) / (7*86400000));
+  return ((semanas % 4) + 4) % 4 + 1;
+}
+// Próximos rankings entre hoje e hoje + dias
+function rankingsAutomaticos(hoje, dias){
+  const out = [];
+  for (let i = 0; i <= dias; i++) {
+    const d = rkAddDias(hoje, i);
+    if (d.slice(8) === '01' && d >= RANKING_INICIO.mensal) {
+      const [y, m] = d.split('-').map(Number);
+      const mesAnterior = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+      out.push({ id: 'rk-mensal-' + d, date: d, time: '10h00', tipo: 'mensal', key: 'planeta-corpo-mensal-' + mesAnterior, ref: mesAnterior });
+    }
+    if (rkDiaSemana(d) === 6 && d >= RANKING_INICIO.semanal) {
+      const segunda = rkAddDias(d, -5);
+      out.push({ id: 'rk-semanal-' + d, date: d, time: '12h15', tipo: 'semanal', key: 'planeta-corpo-semanal-' + segunda, ref: segunda, foto: rkFotoDaSemana(segunda) });
+    }
+  }
+  return out;
+}
+function rankingCardHTML(rk){
+  const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  const log = (window.RANKING_LOG || {})[rk.key];
+  const st = log && log.status;
+  const cls = st === 'ok' || st === 'sent' ? ' published' : st === 'error' ? ' unverified' : ' ready';
+  const status = st === 'sent' || st === 'ok' ? '✅ Enviado à Zernio: os 6 Stories foram agendados.'
+    : st === 'error' ? '⚠️ Deu erro no envio: ' + escHtmlRk(log.errorMessage || 'veja com o Claude') + '. O sistema tenta de novo 1 hora depois.'
+    : st === 'publishing' ? '⏳ Enviando agora…'
+    : '🕒 Agendado: sai sozinho, não precisa fazer nada.';
+  const mensal = rk.tipo === 'mensal';
+  const [ry, rm] = rk.ref.split('-').map(Number);
+  const titulo = mensal
+    ? `🏆 Ranking mensal GymPulse — ${MESES[rm - 1]} ${ry}`
+    : `🏆 Ranking semanal GymPulse — semana de ${Number(rk.ref.slice(8))}/${rk.ref.slice(5,7)}`;
+  const quando = mensal ? 'a partir das 10h (entre 10h e 11h)' : 'a partir das 12h15';
+  const fundo = mensal
+    ? `Visual ${rm % 2 === 1 ? 'claro' : 'escuro'} (claro nos meses ímpares, escuro nos pares).`
+    : `Fundo desta semana: foto ${rk.foto} do rodízio.`;
+  const thumb = !mensal ? `<img src="/assets/ranking-semanal/fundo-${rk.foto}.png" alt="Foto de fundo" style="width:120px;border-radius:10px;margin-top:10px">` : '';
+  return `
+<div class="card" data-p="academia" id="card-${rk.id}">
+  <div class="chead" onclick="document.getElementById('card-${rk.id}').classList.toggle('open')">
+    <span class="chk" style="visibility:hidden"></span>
+    <div class="cmeta">
+      <span class="ctag">${rk.time}</span>
+      <span class="cfmt${cls}">STORY ×6</span>
+      <span class="ctitle">${titulo}</span>
+    </div>
+    <span class="cchev">▼</span>
+  </div>
+  <div class="cbody">
+    <div class="block">
+      <div class="blabel" style="color:#e63900">🤖 Publicação automática</div>
+      <div class="tbox">${status}
+
+Sai ${quando}: capa, ranking geral e os níveis Beginner, Amateur, Elite e Professional (top 10 com avatar, nome e pontos), com 4 a 6 minutos entre um Story e outro. Os dados vêm do GymPulse na hora do envio. ${fundo}</div>
+      ${thumb}
+    </div>
+  </div>
+</div>`;
+}
+function escHtmlRk(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
 function renderPanel(profile){
   // Só hoje e os próximos dias. Os dias passados continuam no Histórico e no Calendário.
   const today=todayBR();
@@ -25805,10 +25878,18 @@ function renderPanel(profile){
   const c={academia:'#e63900',sorveteria:'#f5c800',gympulse:'#f5c200'}[profile];
   const visibleItems = hideDone ? items.filter(i=>!done(i.id)) : items;
   const groups=groupBy(visibleItems,'date');
+  // Academia: rankings automáticos do GymPulse, só para exibir (até o último dia com conteúdo, mínimo 7 dias)
+  const rankingsPorDia = {};
+  if (profile === 'academia') {
+    const ultimo = Object.keys(groups).sort().pop() || today;
+    const dias = Math.max(7, Math.round((Date.parse(ultimo+'T12:00:00Z') - Date.parse(today+'T12:00:00Z')) / 86400000));
+    rankingsAutomaticos(today, dias).forEach(rk => { (rankingsPorDia[rk.date] = rankingsPorDia[rk.date] || []).push(rk); });
+  }
   let html='';
-  Object.keys(groups).sort().forEach(date=>{
+  Array.from(new Set([...Object.keys(groups), ...Object.keys(rankingsPorDia)])).sort().forEach(date=>{
     html+=`<div class="dgroup"><div class="dlabel">${fmtDate(date)}</div>`;
-    groups[date].forEach(item=>{html+=cardHTML(item,profile);});
+    (rankingsPorDia[date] || []).forEach(rk=>{html+=rankingCardHTML(rk);});
+    (groups[date] || []).forEach(item=>{html+=cardHTML(item,profile);});
     html+='</div>';
   });
   const emptyMsg = hideDone && total>0 && visibleItems.length===0
@@ -26271,6 +26352,9 @@ async function pullRemoteState() {
     const res = await supabaseFetch('painel_gilson_state?key=not.like.brand_*&select=key,value');
     if (!res.ok) throw new Error('fetch failed');
     const rows = await res.json();
+    // Status das publicações do ranking do GymPulse (api/gympulse-ranking.js), para os cards automáticos
+    const rankingLogRow = rows.find(r => r.key === 'gympulse_ranking_log');
+    window.RANKING_LOG = (rankingLogRow && rankingLogRow.value) || {};
     const doneRow = rows.find(r => r.key === 'done');
     const editsRow = rows.find(r => r.key === 'edits');
     const imagesRow = rows.find(r => r.key === 'images');
