@@ -25,6 +25,11 @@ const base = (extra = {}) => Object.assign({
   assert.ok(M.validarMensal(base({ overall: [aluno('X', NaN), aluno('Y', 1), aluno('Z', 1)] })), 'pontos inválidos');
   assert.ok(M.validarMensal(base({ variant: 'azul' })), 'variante desconhecida');
 
+  // 1b. Nome do cadastro em maiúsculas fica com a inicial maiúscula
+  assert.strictEqual(M.nomeBonito('FRANCISCA'), 'Francisca');
+  assert.strictEqual(M.nomeBonito('ANA B.'), 'Ana B.');
+  assert.strictEqual(M.nomeBonito('JOÃO'), 'João');
+
   // 2. Variante alterna por mês (ímpar clara, par escura) e pode ser forçada
   assert.strictEqual(M.variantePara({ month: '2026-11' }), 'claro');
   assert.strictEqual(M.variantePara({ month: '2026-12' }), 'escuro');
