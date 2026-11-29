@@ -45,7 +45,7 @@ const base = (extra = {}) => Object.assign({
     assert.strictEqual(t.png.readUInt32BE(20), 1920);
   });
 
-  // 4. Publicação: sobe as telas e agenda um Story por tela, 5 minutos entre eles, na ordem
+  // 4. Publicação: sobe as telas e agenda um Story por tela, de 4 a 6 minutos entre eles, na ordem
   const estado = {};
   const posts = [];
   global.fetch = async (url, opts = {}) => {
@@ -82,7 +82,11 @@ const base = (extra = {}) => Object.assign({
     assert.strictEqual(p.platforms[0].accountId, '6ace80c0a737012bc49cb80c', 'conta da Academia');
   });
   const horarios = posts.map((p) => Date.parse(p.scheduledFor));
-  for (let i = 1; i < horarios.length; i++) assert.strictEqual(horarios[i] - horarios[i - 1], 300000, "cinco minutos entre os Stories");
+  for (let i = 1; i < horarios.length; i++) {
+    const intervalo = horarios[i] - horarios[i - 1];
+    assert.ok(intervalo >= 240000 && intervalo <= 360000, 'de 4 a 6 minutos entre os Stories: ' + intervalo);
+    assert.strictEqual(intervalo % 1000, 0, 'em segundos inteiros');
+  }
   assert.ok(posts[0].mediaItems[0].url.endsWith('-capa.png'), 'a capa vai primeiro');
 
   // 5. Mesma chave de novo: não publica duas vezes

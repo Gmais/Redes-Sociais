@@ -140,10 +140,23 @@ function validate(body) {
 }
 
 // ── Ranking do mês: capa + geral + um Story por nível (lib/ranking-mensal.js) ──
-// Os Stories são agendados na Zernio com 5 minutos entre eles (6 telas = cerca de 25 min), na ordem.
+// Os Stories são agendados na Zernio na ordem, com 4 a 6 minutos (sorteado, em segundos) entre um e
+// outro, para não parecer automático. 6 telas = cerca de 25 min.
 // Se uma execução cair no meio, a seguinte reaproveita as telas já agendadas (log.feitos).
-const INTERVALO_STORIES_MS = 5 * 60 * 1000;
+const INTERVALO_MIN_MS = 4 * 60 * 1000;
+const INTERVALO_MAX_MS = 6 * 60 * 1000;
 const ESPERA_PRIMEIRO_MS = 2 * 60 * 1000;
+
+// Horário de cada Story: o primeiro em `inicio`, os seguintes somando um intervalo sorteado
+function horariosDosStories(inicio, quantidade, sortear = Math.random) {
+  const out = [];
+  let t = inicio;
+  for (let i = 0; i < quantidade; i++) {
+    if (i > 0) t += INTERVALO_MIN_MS + Math.round(sortear() * (INTERVALO_MAX_MS - INTERVALO_MIN_MS) / 1000) * 1000;
+    out.push(t);
+  }
+  return out;
+}
 
 async function publicarMensal(body, res) {
   const problem = validarMensal(body);
@@ -187,7 +200,7 @@ async function publicarMensal(body, res) {
       return;
     }
 
-    const inicio = Date.now() + ESPERA_PRIMEIRO_MS;
+    const horarios = horariosDosStories(Date.now() + ESPERA_PRIMEIRO_MS, telas.length);
     for (let i = 0; i < telas.length; i++) {
       const tela = telas[i].tela;
       if (feitos[tela]) continue;
@@ -197,7 +210,7 @@ async function publicarMensal(body, res) {
           content: '',
           mediaItems: [{ type: 'image', url: urls[i] }],
           platforms: [{ platform: 'instagram', accountId: ACADEMIA_ACCOUNT_ID, platformSpecificData: { contentType: 'story' } }],
-          scheduledFor: new Date(inicio + i * INTERVALO_STORIES_MS).toISOString(),
+          scheduledFor: new Date(horarios[i]).toISOString(),
           timezone: 'America/Sao_Paulo',
         }),
       });
