@@ -27483,15 +27483,18 @@ function progResumo(r) {
 
 function progListaHtml() {
   const nomeEmpresa = e => (PROG_EMPRESAS.find(x => x[0] === e) || [null, e])[1];
-  const lista = PROG.regras.length
-    ? PROG.regras.map(r => '<div class="prog-regra">'
+  // Só as programações da empresa da aba aberta
+  const regras = PROG.regras.filter(r => r.empresa === activeProfile);
+  const lista = regras.length
+    ? regras.map(r => '<div class="prog-regra">'
       + '<div class="prog-regra-topo"><div><b>' + progEsc(r.nome) + '</b> <span class="prog-pill">' + progEsc(nomeEmpresa(r.empresa)) + '</span></div>'
       + '<label class="prog-ativa"><input type="checkbox" ' + (r.ativa !== false ? 'checked ' : '') + 'onchange="progAlternar(\'' + r.id + '\')"> ' + (r.ativa !== false ? 'Ativa' : 'Pausada') + '</label></div>'
       + '<div class="prog-resumo">' + progEsc(progResumo(r)) + (r.pularFeriados ? ' · pula feriados' : '') + '</div>'
       + '<div class="prog-acoes"><button class="pz-btn fantasma sm" onclick="progEditarRegra(\'' + r.id + '\')">Editar</button>'
       + '<button class="pz-btn fantasma sm" onclick="progExcluirRegra(\'' + r.id + '\')">Excluir</button></div></div>').join('')
-    : '<div class="muted" style="font-size:13px">Nenhuma programação ainda. Crie uma, por exemplo "Promoção" toda segunda, e adicione as opções de post.</div>';
-  return '<div class="prog-topo"><button class="pz-btn primario" onclick="progNovaRegra()">+ Nova programação</button></div>' + lista;
+    : '<div class="muted" style="font-size:13px">Nenhuma programação da ' + progEsc(nomeEmpresa(activeProfile)) + ' ainda. Crie uma, por exemplo "Promoção" toda segunda, e adicione as opções de post.</div>';
+  return '<div class="prog-topo"><button class="pz-btn primario" onclick="progNovaRegra()">+ Nova programação</button>'
+    + ' <span class="muted" style="font-size:13px;margin-left:8px">Programações da <b>' + progEsc(nomeEmpresa(activeProfile)) + '</b></span></div>' + lista;
 }
 
 function progVoltar() {
