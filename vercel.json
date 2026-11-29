@@ -6,7 +6,7 @@
     },
     "api/gympulse-ranking.js": {
       "maxDuration": 120,
-      "includeFiles": "assets/fonts/**"
+      "includeFiles": "assets/{fonts,ranking-mensal}/**"
     },
     "api/auto-content.js": {
       "maxDuration": 120,
