@@ -140,9 +140,9 @@ function validate(body) {
 }
 
 // ── Ranking do mês: capa + geral + um Story por nível (lib/ranking-mensal.js) ──
-// Os Stories são agendados na Zernio com 1 minuto entre eles, para saírem na ordem.
+// Os Stories são agendados na Zernio com 5 minutos entre eles (6 telas = cerca de 25 min), na ordem.
 // Se uma execução cair no meio, a seguinte reaproveita as telas já agendadas (log.feitos).
-const INTERVALO_STORIES_MS = 60 * 1000;
+const INTERVALO_STORIES_MS = 5 * 60 * 1000;
 const ESPERA_PRIMEIRO_MS = 2 * 60 * 1000;
 
 async function publicarMensal(body, res) {
