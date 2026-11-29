@@ -136,6 +136,19 @@ const tresOpcoes = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
 }
 
 {
+  // Data marcada como gerada sem card no banco: recriada com a mesma opção, sem mexer no rodízio
+  const { regra: r1 } = P.planejarRegra(Object.assign({}, base, { variantes: tresOpcoes }), '2026-11-22', 21, []);
+  const perdido = r1.gerados['2026-11-30']; // era a opção 'b'
+  const sem = P.planejarRegra(r1, '2026-11-22', 21, []);
+  assert.strictEqual(sem.novos.length, 0, 'sem cardFalta, nada muda (navegador)');
+  const { regra: r2, novos } = P.planejarRegra(r1, '2026-11-22', 21, [], { cardFalta: (id) => id === perdido });
+  assert.deepStrictEqual(novos.map((n) => [n.data, n.variante.id, n.cardId, n.recriado]), [['2026-11-30', 'b', perdido, true]]);
+  assert.strictEqual(r2.proximo, r1.proximo, 'recriar não avança o rodízio');
+  const passado = P.planejarRegra(r1, '2026-12-01', 21, [], { cardFalta: (id) => id === perdido });
+  assert.strictEqual(passado.novos.filter((n) => n.recriado).length, 0, 'data que já passou não é recriada');
+}
+
+{
   // Conteúdo repetido na Zernio
   const agora = Date.parse('2026-11-28T12:00:00Z');
   assert.ok(P.recusaRepetido({ status: 'error', errorMsg: 'Zernio recusou: This exact content is already scheduled, publishing, or was posted to this account within the last 24 hours.' }));

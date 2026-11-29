@@ -274,6 +274,28 @@ const Programacao_AVISO = require('../programacao.js').AVISO_REPETIDO;
   assert.strictEqual(banco.linhas.published.so_prog_d_20261124, undefined, 'a de 24/11 nem foi marcada como erro');
 }
 
+// 17. Data marcada como gerada mas sem card no banco: o servidor recria e agenda
+{
+  const ID_PERDIDO = 'ac_prog_promo_20261130';
+  const B = { id: 'b', titulo: 'Semana 2', texto: 'Texto 2', imagem: 'https://img.exemplo.com/b.jpg' };
+  const r = regra({ variantes: [VARIANTE, B], gerados: { '2026-11-23': ID, '2026-11-30': ID_PERDIDO }, proximo: 2 });
+  const banco = criarBanco(Object.assign(PROG(r), {
+    edits: { [ID]: S.cardDaProgramacao(r, { data: '2026-11-23', variante: VARIANTE }) },
+    published: { [ID]: { status: 'ok', scheduledFor: '2026-11-23T12:00:00.000Z' } }
+  }));
+  const res = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: Date.parse('2026-11-29T11:30:00Z'), pausa: 0 });
+  assert.strictEqual(res.criados, 1, 'o card perdido é recriado');
+  assert.strictEqual(banco.linhas.edits[ID_PERDIDO].title, 'Semana 2', 'com a opção que era dele');
+  assert.strictEqual(banco.linhas.images[ID_PERDIDO].zernioUrl, B.imagem);
+  assert.strictEqual(res.agendados, 1, 'e agendado, por ser amanhã');
+  assert.strictEqual(banco.linhas.programacao.regras[0].proximo, 2, 'o rodízio não anda');
+
+  // Card apagado de propósito não volta
+  const banco2 = criarBanco(Object.assign(PROG(r), { edits: {}, deleted: [ID_PERDIDO] }));
+  const res2 = await S.gerarEAgendar({ env: ENV, f: banco2.f, agora: Date.parse('2026-11-29T11:30:00Z'), pausa: 0 });
+  assert.strictEqual(res2.criados, 0, 'card apagado não é recriado');
+}
+
 console.log('programacao-servidor: ok');
 })().catch((e) => {
   console.error(e);

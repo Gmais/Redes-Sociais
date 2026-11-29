@@ -27218,7 +27218,7 @@ function progGerarJanela(dias, silencioso) {
   let total = 0;
   const empresas = new Set();
   PROG.regras = PROG.regras.map((regra) => {
-    const plano = Programacao.planejarRegra(regra, hoje, dias || 7, PROG.feriadosExtras, Math.random);
+    const plano = Programacao.planejarRegra(regra, hoje, dias || 7, PROG.feriadosExtras);
     plano.novos.forEach((n) => { progCriarCard(plano.regra, n); total++; empresas.add(plano.regra.empresa); });
     return plano.regra;
   });

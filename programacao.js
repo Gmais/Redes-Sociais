@@ -90,7 +90,11 @@
   // Quais posts criar para uma regra nas próximas datas. Não repete data já gerada.
   // O contador "proximo" guarda a posição da próxima opção, e continua de uma geração para a outra.
   // Devolve a regra atualizada (gerados e proximo) e a lista de posts novos.
-  function planejarRegra(regra, hojeIso, dias, extras) {
+  // opcoes.cardFalta(cardId): quando informado, uma data marcada em "gerados" cujo card não existe
+  // (o card não chegou ao banco) é recriada com a mesma opção do rodízio, sem avançar o contador.
+  // Só o servidor usa: ele lê o banco inteiro; o navegador pode ainda não ter sincronizado.
+  function planejarRegra(regra, hojeIso, dias, extras, opcoes) {
+    const cardFalta = opcoes && typeof opcoes.cardFalta === 'function' ? opcoes.cardFalta : null;
     const r = Object.assign({}, regra, {
       gerados: Object.assign({}, regra.gerados || {}),
       proximo: Number(regra.proximo) || 0,
@@ -103,13 +107,25 @@
     for (const data of proximasDatas(hojeIso, dias)) {
       if (!(r.dias || []).includes(diaSemana(data))) continue;
       if (r.inicio && data < r.inicio) continue; // só gera a partir da data de início, se houver
-      if (r.gerados[data]) continue;
-      if (r.pularFeriados && ehFeriado(data, extras)) continue;
       // Opção fixada no dia da semana tem prioridade nesse dia. Sem fixa, entra o rodízio das livres.
       const dia = diaSemana(data);
       const fixadas = r.variantes.filter((v) => v.dia === dia);
       const livres = r.variantes.filter((v) => v.dia == null);
       const candidatas = fixadas.length ? fixadas : livres;
+      if (r.gerados[data]) {
+        if (!cardFalta || !candidatas.length || !cardFalta(r.gerados[data])) continue;
+        // Posição que esta data teve no rodízio: o contador menos as datas do mesmo rodízio geradas depois dela.
+        const mesmoRodizio = (d) => {
+          const fixas = r.variantes.some((v) => v.dia === diaSemana(d));
+          return fixadas.length ? diaSemana(d) === dia : !fixas;
+        };
+        const depois = Object.keys(r.gerados).filter((d) => d > data && mesmoRodizio(d)).length;
+        const contador = fixadas.length ? (r.contadores[dia] || 0) : r.proximo;
+        const variante = escolherPelaOrdem(candidatas, Math.max(0, contador - 1 - depois));
+        novos.push({ data, variante, cardId: r.gerados[data], recriado: true });
+        continue;
+      }
+      if (r.pularFeriados && ehFeriado(data, extras)) continue;
       if (!candidatas.length) continue;
       let n;
       if (fixadas.length) {
