@@ -57,7 +57,12 @@ const base = (extra = {}) => Object.assign({
     }
     if (url.endsWith('/media/presign')) return ok({ uploadUrl: 'https://up.exemplo/x', publicUrl: 'https://cdn.exemplo/' + JSON.parse(opts.body).filename });
     if (url === 'https://up.exemplo/x') return ok({});
-    if (url.endsWith('/posts')) { posts.push(JSON.parse(opts.body)); return ok({ post: { _id: 'p' + posts.length } }); }
+    if (url.endsWith('/posts')) {
+      const corpo = JSON.parse(opts.body);
+      if (estado.recusarMarcacao && corpo.platforms[0].platformSpecificData.userTags) return ok({ error: 'Invalid user tag' }, 400);
+      posts.push(corpo);
+      return ok({ post: { _id: 'p' + posts.length } });
+    }
     throw new Error('URL inesperada: ' + url);
   };
   process.env.GYMPULSE_RANKING_SECRET = 'segredo';
@@ -151,6 +156,29 @@ const base = (extra = {}) => Object.assign({
   assert.deepStrictEqual(r6.body.postIds.slice(0, 5), ['a1', 'a2', 'a3', 'a4', 'a5']);
   assert.strictEqual(estado.log[chave].inicio, '2030-01-19T15:15:00.000Z', 'o início original fica');
   assert.ok(Date.parse(enviados[0].scheduledFor) >= agora, 'agendado a partir de agora');
+
+  // 13. Marcação: alunos com @ válido são marcados na linha do nome; sem @ ou inválido, não
+  const comArroba = dez(900).map((a, i) => ({ ...a, instagram: i === 0 ? '@Primeira.Aluna' : i === 2 ? 'nome invalido' : null }));
+  const antes3 = posts.length;
+  const r7 = await chamar(semana({ idempotencyKey: 'planeta-corpo-semanal-2030-01-21', weekStart: '2030-01-21', weekEnd: '2030-01-26',
+    overall: comArroba, levels: [] }));
+  assert.strictEqual(r7.code, 200, JSON.stringify(r7.body));
+  const geralPost = posts.slice(antes3).find((p) => p.mediaItems[0].url.endsWith('-geral.png'));
+  assert.deepStrictEqual(geralPost.platforms[0].platformSpecificData.userTags, [{ username: 'primeira.aluna', x: 0.42, y: 0.266 }]);
+  assert.strictEqual(r7.body.marcados, 1);
+  const capaPost = posts.slice(antes3).find((p) => p.mediaItems[0].url.endsWith('-capa.png'));
+  assert.strictEqual(capaPost.platforms[0].platformSpecificData.userTags, undefined, 'capa sem marcação');
+
+  // 14. Zernio recusa a marcação: o Story sai mesmo assim, sem ela, e o log registra
+  estado.recusarMarcacao = true;
+  const antes4 = posts.length;
+  const r8 = await chamar(semana({ idempotencyKey: 'planeta-corpo-semanal-2030-01-28', weekStart: '2030-01-28', weekEnd: '2030-02-02',
+    overall: comArroba, levels: [] }));
+  estado.recusarMarcacao = false;
+  assert.strictEqual(r8.code, 200, JSON.stringify(r8.body));
+  assert.strictEqual(posts.length - antes4, 3, 'capa, geral e convite saíram');
+  assert.strictEqual(r8.body.marcados, 0);
+  assert.ok(String(r8.body.marcacaoRecusada).includes('Invalid user tag'));
 
   console.log('ranking-mensal: ok');
 })().catch((e) => {

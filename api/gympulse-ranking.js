@@ -25,7 +25,7 @@
 
 const crypto = require('crypto');
 const { renderRankingCard, THEMES } = require('../lib/ranking-card');
-const { renderRankingMensal, validarMensal } = require('../lib/ranking-mensal');
+const { renderRankingMensal, validarMensal, usuarioInstagram } = require('../lib/ranking-mensal');
 const triggerExport = require('../lib/gympulse-ranking-trigger');
 
 const ZERNIO_BASE = 'https://zernio.com/api/v1';
@@ -159,6 +159,30 @@ function horariosDosStories(inicio, quantidade, sortear = Math.random) {
   return out;
 }
 
+// Cria um Story na conta da Academia marcando os alunos com @ (userTags da Zernio).
+// Se a Zernio recusar por causa das marcações (ex.: @ que não existe), cria de novo SEM elas:
+// o ranking nunca deixa de sair por causa de uma marcação.
+async function criarStory(apiKey, { url, content = '', quando, marcacoes = [] }) {
+  const corpo = (tags) => JSON.stringify({
+    content,
+    mediaItems: [{ type: 'image', url }],
+    platforms: [{
+      platform: 'instagram', accountId: ACADEMIA_ACCOUNT_ID,
+      platformSpecificData: { contentType: 'story', ...(tags.length ? { userTags: tags } : {}) },
+    }],
+    ...(quando ? { scheduledFor: new Date(quando).toISOString(), timezone: 'America/Sao_Paulo' } : { publishNow: true }),
+  });
+  try {
+    const created = await zernio('/posts', apiKey, { method: 'POST', body: corpo(marcacoes) });
+    return { created, marcados: marcacoes.length, semMarcacao: null };
+  } catch (e) {
+    if (!marcacoes.length) throw e;
+    console.warn('[gympulse-ranking] marcações recusadas, enviando sem elas:', e.message);
+    const created = await zernio('/posts', apiKey, { method: 'POST', body: corpo([]) });
+    return { created, marcados: 0, semMarcacao: String(e.message || e).slice(0, 200) };
+  }
+}
+
 const tipoRanking = (body) => (body.kind === 'weekly' ? 'semanal' : 'mensal');
 const SEMANAL_A_PARTIR = 'T12:15:00-03:00'; // sábado (weekEnd), 12h15 de Brasília
 
@@ -244,25 +268,20 @@ async function publicarMensal(body, res) {
     const pendentes = telas.filter((t) => !feitos[t.tela]);
     const horariosPendentes = horariosDosStories(inicioDosStories(body), pendentes.length);
     const horarios = telas.map((t) => (feitos[t.tela] ? null : horariosPendentes[pendentes.indexOf(t)]));
+    let marcados = 0;
+    let marcacaoRecusada = null;
     for (let i = 0; i < telas.length; i++) {
       const tela = telas[i].tela;
       if (feitos[tela]) continue;
-      const created = await zernio('/posts', apiKey, {
-        method: 'POST',
-        body: JSON.stringify({
-          content: '',
-          mediaItems: [{ type: 'image', url: urls[i] }],
-          platforms: [{ platform: 'instagram', accountId: ACADEMIA_ACCOUNT_ID, platformSpecificData: { contentType: 'story' } }],
-          scheduledFor: new Date(horarios[i]).toISOString(),
-          timezone: 'America/Sao_Paulo',
-        }),
-      });
+      const { created, marcados: m, semMarcacao } = await criarStory(apiKey, { url: urls[i], quando: horarios[i], marcacoes: telas[i].marcacoes || [] });
       feitos[tela] = created.post ? created.post._id : created._id;
+      marcados += m;
+      if (semMarcacao) marcacaoRecusada = semMarcacao;
       await setLogEntry(key, { status: 'publishing', feitos });
     }
     const postIds = telas.map((t) => feitos[t.tela]);
-    await setLogEntry(key, { status: 'sent', theme: tipoRanking(body), variante, feitos, postIds, inicio: inicioAnterior || new Date(horariosPendentes[0] || Date.now()).toISOString() }); // inicio: o painel mostra o card nesse dia/hora
-    res.status(200).json({ ok: true, status: 'sent', variante, telas: telas.map((t) => t.tela), postIds });
+    await setLogEntry(key, { status: 'sent', theme: tipoRanking(body), variante, feitos, postIds, marcados, marcacaoRecusada, inicio: inicioAnterior || new Date(horariosPendentes[0] || Date.now()).toISOString() }); // inicio: o painel mostra o card nesse dia/hora
+    res.status(200).json({ ok: true, status: 'sent', variante, telas: telas.map((t) => t.tela), postIds, marcados, marcacaoRecusada });
   } catch (e) {
     console.error('[gympulse-ranking mensal]', e);
     if (mode === 'publish') {
@@ -340,17 +359,13 @@ module.exports = async (req, res) => {
     }
 
     const caption = String(body.caption || `🏆 Ranking do dia — ${body.tenant.name}`).slice(0, 2000);
-    const created = await zernio('/posts', apiKey, {
-      method: 'POST',
-      body: JSON.stringify({
-        content: caption,
-        mediaItems: [{ type: 'image', url: publicUrl }],
-        platforms: [{ platform: 'instagram', accountId: ACADEMIA_ACCOUNT_ID, platformSpecificData: { contentType: 'story' } }],
-        publishNow: true,
-      }),
-    });
+    // Ranking do dia: marca os alunos com @ cadastrado (sem posição: o card tem pódio + lista)
+    const vistos = new Set();
+    const marcacoes = body.students.slice(0, 10).map((s) => usuarioInstagram(s.instagram))
+      .filter((u) => u && !vistos.has(u) && vistos.add(u)).map((username) => ({ username }));
+    const { created, marcados, semMarcacao } = await criarStory(apiKey, { url: publicUrl, content: caption, marcacoes });
     const postId = created.post ? created.post._id : created._id;
-    await setLogEntry(key, { status: 'sent', postId, publicUrl, theme: body.theme });
+    await setLogEntry(key, { status: 'sent', postId, publicUrl, theme: body.theme, marcados, marcacaoRecusada: semMarcacao });
 
     // A Zernio publica de forma assincrona: confere ate ~20s; se ainda nao
     // confirmou, devolve "pending" (o post segue sendo processado la).
