@@ -39,6 +39,14 @@
     {
       "path": "/api/gympulse-ranking?tentativa=2",
       "schedule": "0 2 * * 2-6"
+    },
+    {
+      "path": "/api/gympulse-ranking?periodo=mensal",
+      "schedule": "0 13 1 * *"
+    },
+    {
+      "path": "/api/gympulse-ranking?periodo=mensal&tentativa=2",
+      "schedule": "0 14 1 * *"
     }
   ]
 }

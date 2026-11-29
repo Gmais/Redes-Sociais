@@ -25,6 +25,7 @@
 
 const crypto = require('crypto');
 const { renderRankingCard, THEMES } = require('../lib/ranking-card');
+const { renderRankingMensal, validarMensal } = require('../lib/ranking-mensal');
 const triggerExport = require('../lib/gympulse-ranking-trigger');
 
 const ZERNIO_BASE = 'https://zernio.com/api/v1';
@@ -138,6 +139,83 @@ function validate(body) {
   return null;
 }
 
+// ── Ranking do mês: capa + geral + um Story por nível (lib/ranking-mensal.js) ──
+// Os Stories são agendados na Zernio com 1 minuto entre eles, para saírem na ordem.
+// Se uma execução cair no meio, a seguinte reaproveita as telas já agendadas (log.feitos).
+const INTERVALO_STORIES_MS = 60 * 1000;
+const ESPERA_PRIMEIRO_MS = 2 * 60 * 1000;
+
+async function publicarMensal(body, res) {
+  const problem = validarMensal(body);
+  if (problem) {
+    res.status(400).json({ error: problem });
+    return;
+  }
+  const mode = body.mode || 'publish';
+  const key = body.idempotencyKey;
+  const apiKey = process.env.ZERNIO_API_KEY;
+  try {
+    if (mode !== 'render' && !apiKey) {
+      res.status(500).json({ error: 'ZERNIO_API_KEY nao configurada no Vercel.' });
+      return;
+    }
+    let feitos = {};
+    if (mode === 'publish') {
+      const entry = (await readLog())[key];
+      if (entry && (entry.status === 'sent' || entry.status === 'ok')) {
+        res.status(200).json({ ok: true, duplicate: true, status: entry.status, postIds: entry.postIds || [] });
+        return;
+      }
+      if (entry && entry.status === 'publishing' && Date.now() - Date.parse(entry.at) < IN_PROGRESS_MS) {
+        res.status(409).json({ error: 'Publicacao desta chave ja esta em andamento', status: 'publishing' });
+        return;
+      }
+      feitos = (entry && entry.feitos) || {};
+      await setLogEntry(key, { status: 'publishing', theme: 'mensal', feitos });
+    }
+
+    const { variante, telas } = await renderRankingMensal(body);
+    if (mode === 'render') {
+      res.status(200).json({ ok: true, mode, variante, telas: telas.map((t) => t.tela), pngs: telas.map((t) => t.png.toString('base64')) });
+      return;
+    }
+
+    const urls = [];
+    for (const t of telas) urls.push(feitos[t.tela] ? null : await uploadToZernio(t.png, apiKey, `ranking-${key}-${t.tela}.png`));
+    if (mode === 'upload') {
+      res.status(200).json({ ok: true, mode, variante, telas: telas.map((t) => t.tela), urls });
+      return;
+    }
+
+    const inicio = Date.now() + ESPERA_PRIMEIRO_MS;
+    for (let i = 0; i < telas.length; i++) {
+      const tela = telas[i].tela;
+      if (feitos[tela]) continue;
+      const created = await zernio('/posts', apiKey, {
+        method: 'POST',
+        body: JSON.stringify({
+          content: '',
+          mediaItems: [{ type: 'image', url: urls[i] }],
+          platforms: [{ platform: 'instagram', accountId: ACADEMIA_ACCOUNT_ID, platformSpecificData: { contentType: 'story' } }],
+          scheduledFor: new Date(inicio + i * INTERVALO_STORIES_MS).toISOString(),
+          timezone: 'America/Sao_Paulo',
+        }),
+      });
+      feitos[tela] = created.post ? created.post._id : created._id;
+      await setLogEntry(key, { status: 'publishing', feitos });
+    }
+    const postIds = telas.map((t) => feitos[t.tela]);
+    await setLogEntry(key, { status: 'sent', theme: 'mensal', variante, feitos, postIds });
+    res.status(200).json({ ok: true, status: 'sent', variante, telas: telas.map((t) => t.tela), postIds });
+  } catch (e) {
+    console.error('[gympulse-ranking mensal]', e);
+    if (mode === 'publish') {
+      try { await setLogEntry(key, { status: 'error', errorMessage: String(e.message || e).slice(0, 300) }); } catch (_) { /* melhor esforco */ }
+    }
+    res.status(502).json({ error: e.message || 'Erro inesperado ao publicar o ranking do mes.' });
+  }
+}
+
 module.exports = async (req, res) => {
   if (req.method === 'GET') return triggerExport(req, res);
   if (req.method !== 'POST') {
@@ -161,6 +239,7 @@ module.exports = async (req, res) => {
     res.status(400).json({ error: 'JSON invalido' });
     return;
   }
+  if (body && body.kind === 'monthly') return publicarMensal(body, res);
   const problem = validate(body);
   if (problem) {
     res.status(400).json({ error: problem });
