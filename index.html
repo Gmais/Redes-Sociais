@@ -25709,7 +25709,7 @@ function cardHTML(item,profile){
     <div class="cmeta">
       <span class="ctag">${item.time}</span>
       <span class="cfmt${cfmtClass}" id="cfmt-${item.id}">${item.format}</span>
-      <span class="ctitle">${item.title}</span>
+      <span class="ctitle">${progTituloComRegra(item)}</span>
       ${String(item.id).includes('_prog_') && !hasValidImage(item.id) && !(pubData && pubData.status === 'ok') ? '<span class="sim-warn" style="background:#e53935;color:#fff" title="Programação sem imagem: este post não vai ser publicado. Coloque a imagem no card ou na opção da programação.">⚠️ sem imagem</span>' : ''}
       <span class="sim-warn" id="simw-${item.id}" style="display:none"></span>
     </div>
@@ -27593,6 +27593,64 @@ function progAtualizarCardsDaOpcao(regra, antigas) {
   return n;
 }
 
+// Título do card de programação com o nome da programação na frente ("Blue Week — Terça").
+// Só na exibição: o título gravado no card não muda. try/catch porque o card pode ser desenhado antes
+// de PROG existir (let mais abaixo no arquivo).
+function progTituloComRegra(item) {
+  const t = String(item.title || '');
+  if (!String(item.id).includes('_prog_')) return t;
+  try {
+    const r = (PROG.regras || []).find(x => x.id === String(item.id).split('_')[2]);
+    if (!r || !r.nome || t.toLowerCase().startsWith(String(r.nome).toLowerCase())) return t;
+    return progEsc(r.nome) + ' — ' + t;
+  } catch (e) { return t; }
+}
+
+// Opções cuja imagem expirou na Zernio e existe no Google Drive (driveFileId gravado na recuperação de
+// 30/11/2026): baixa do Drive com o login do navegador e guarda no Storage permanente.
+function progPendentesDoDrive() {
+  const out = [];
+  (PROG.regras || []).forEach(r => (r.variantes || []).forEach(v => {
+    if (v.driveFileId && !String(v.imagem || '').includes('/storage/v1/object/public/')) out.push({ r, v });
+  }));
+  return out;
+}
+let progRecuperando = false;
+function progRecuperarDoDrive(silencioso) {
+  const lista = progPendentesDoDrive();
+  if (!lista.length || progRecuperando) return;
+  if (silencioso && !hasValidDriveToken()) return;
+  progRecuperando = true;
+  ensureDriveAuth(async (err) => {
+    if (err) { progRecuperando = false; if (!silencioso) showToast('⚠️ ' + err.message); return; }
+    let ok = 0, falhas = 0;
+    const antigasPorRegra = new Map();
+    for (const { r, v } of lista) {
+      try {
+        const blob = await downloadDriveFile(v.driveFileId);
+        const url = await progGuardarImagem(new File([blob], v.imagemNome || 'imagem.png', { type: blob.type || 'image/png' }), r.empresa);
+        if (!antigasPorRegra.has(r)) antigasPorRegra.set(r, {});
+        antigasPorRegra.get(r)[v.id] = Object.assign({}, v);
+        v.imagem = url;
+        v.imagemEnviada = true;
+        delete v.driveFileId;
+        ok++;
+      } catch (e) {
+        falhas++;
+      }
+    }
+    if (ok) {
+      await progPersistir();
+      antigasPorRegra.forEach((antigas, r) => progAtualizarCardsDaOpcao(r, antigas));
+      ['academia', 'sorveteria', 'gympulse'].forEach(e => renderPanel(e));
+      scheduleSync();
+      progRender();
+    }
+    progRecuperando = false;
+    showToast('🖼️ ' + ok + ' imagem(ns) recuperada(s) do Drive' + (falhas ? ', ' + falhas + ' com erro' : ''));
+  });
+}
+
 function progEscolherArquivo(i) {
   const campo = document.getElementById('prog-file-' + i);
   if (campo) campo.click();
@@ -27710,8 +27768,14 @@ function progListaHtml() {
       + '<div class="prog-acoes"><button class="pz-btn fantasma sm" onclick="progEditarRegra(\'' + r.id + '\')">Editar</button>'
       + '<button class="pz-btn fantasma sm" onclick="progExcluirRegra(\'' + r.id + '\')">Excluir</button></div></div>').join('')
     : '<div class="muted" style="font-size:13px">Nenhuma programação da ' + progEsc(nomeEmpresa(activeProfile)) + ' ainda. Crie uma, por exemplo "Promoção" toda segunda, e adicione as opções de post.</div>';
+  const doDrive = progPendentesDoDrive().length;
+  const aviso = doDrive
+    ? '<div style="margin:10px 0;padding:10px 12px;border-radius:10px;background:#fff4d6;border:1px solid #f5c200;font-size:13px">'
+      + '🖼️ ' + doDrive + ' imagem(ns) de programação estão só no Google Drive. '
+      + '<button class="pz-btn primario sm" onclick="progRecuperarDoDrive(false)">Recuperar do Drive</button></div>'
+    : '';
   return '<div class="prog-topo"><button class="pz-btn primario" onclick="progNovaRegra()">+ Nova programação</button>'
-    + ' <span class="muted" style="font-size:13px;margin-left:8px">Programações da <b>' + progEsc(nomeEmpresa(activeProfile)) + '</b></span></div>' + lista;
+    + ' <span class="muted" style="font-size:13px;margin-left:8px">Programações da <b>' + progEsc(nomeEmpresa(activeProfile)) + '</b></span></div>' + aviso + lista;
 }
 
 function progVoltar() {
@@ -27801,7 +27865,12 @@ async function progAgendarPendentes() {
 }
 
 // Ao abrir o painel: carrega a programação e completa as próximas 3 semanas (sem duplicar)
-progCarregar().then(() => setTimeout(() => progGerarJanela(7, true), 3000));
+progCarregar().then(() => {
+  // Redesenha para os cards mostrarem o nome da programação (PROG chega depois do 1º desenho)
+  ['academia', 'sorveteria', 'gympulse'].forEach(e => { try { renderPanel(e); } catch (err) { /* aba ainda não montada */ } });
+  setTimeout(() => progGerarJanela(7, true), 3000);
+  setTimeout(() => progRecuperarDoDrive(true), 6000);
+});
 
 function openNewPostModal() {
   const modal = document.getElementById('newPostModal');
