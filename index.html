@@ -25903,6 +25903,40 @@ ${detalhe}</div>
 }
 function escHtmlRk(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
+// ── Repost de quem marca a academia no Story ──────────────────────────────
+// A BotPro recebe o aviso do Instagram (story_mention), reage com ❤️ e chama /api/zernio?acao=repost-mencao,
+// que publica a mesma mídia como Story da Academia marcando o aluno. Aqui: ligar/pausar e ver as últimas.
+function mencoesBarHTML(){
+  const m = window.MENCOES || {};
+  const ativo = m.ativo !== false;
+  const itens = (m.itens || []).slice(0, 8);
+  const quando = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const rotulo = { ok: '✅ repostado', erro: '⚠️ erro', pausado: '⏸️ não repostado (pausado)', publicando: '⏳ publicando' };
+  const lista = itens.length
+    ? itens.map(i => `<div style="font-size:12px;padding:3px 0">${quando(i.at)} · ${i.username ? '@' + escHtmlRk(i.username) : escHtmlRk(i.nome || 'aluno')} · ${i.tipo === 'video' ? 'vídeo' : 'foto'} · ${rotulo[i.status] || escHtmlRk(i.status)}${i.erro ? ' — ' + escHtmlRk(i.erro) : ''}</div>`).join('')
+    : '<div style="font-size:12px;padding:3px 0">Nenhuma marcação recebida ainda.</div>';
+  return `<div class="auto-bar"><button class="auto-btn${ativo ? ' on' : ''}" onclick="toggleMencoes()"><span>🔁 Repostar quem marca a academia</span><span class="auto-sw"></span></button><span class="auto-info">${ativo
+    ? 'Ligado — quando alguém marca a academia no Story, a academia reage com ❤️ e reposta no Story dela, marcando a pessoa.'
+    : 'Pausado — as marcações são só registradas, nada é repostado.'}</span></div>
+<details style="margin:-6px 0 14px 4px"><summary style="cursor:pointer;font-size:12px;opacity:.75">Últimas marcações</summary>${lista}</details>`;
+}
+async function toggleMencoes(){
+  try {
+    // Relê antes de gravar para não apagar o histórico que o servidor acabou de registrar
+    let atual = {};
+    const r0 = await supabaseFetch('painel_gilson_state?key=eq.mencoes_reposts&select=value');
+    if (r0.ok) { const rows = await r0.json(); if (rows[0] && rows[0].value) atual = rows[0].value; }
+    const novo = { ativo: atual.ativo === false, itens: Array.isArray(atual.itens) ? atual.itens : [] };
+    const w = await supabaseFetch('painel_gilson_state', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ key: 'mencoes_reposts', value: novo, updated_at: new Date().toISOString() }]) });
+    if (!w.ok) throw new Error('não foi possível salvar');
+    window.MENCOES = novo;
+    renderPanel('academia');
+    showToast(novo.ativo ? '🔁 Repost de marcações ligado' : '⏸️ Repost de marcações pausado');
+  } catch (e) {
+    showToast('⚠️ Repost de marcações: ' + e.message);
+  }
+}
+
 function renderPanel(profile){
   // Só hoje e os próximos dias. Os dias passados continuam no Histórico e no Calendário.
   const today=todayBR();
@@ -25937,7 +25971,7 @@ function renderPanel(profile){
       <div class="stat"><div class="stat-n" style="color:${c}">${doneN}</div><div class="stat-l">Feito</div></div>
       <div class="stat"><div class="stat-n">${total-doneN}</div><div class="stat-l">Pendente</div></div>
       <div class="stat"><div class="stat-n" style="color:${c}">${pct}%</div><div class="stat-l">Progresso</div></div>
-    </div>${autoBarHTML(profile)}${html||emptyMsg}`;
+    </div>${autoBarHTML(profile)}${profile==='academia' ? mencoesBarHTML() : ''}${html||emptyMsg}`;
 }
 
 function renderAll(){
@@ -26391,6 +26425,9 @@ async function pullRemoteState() {
     // Status das publicações do ranking do GymPulse (api/gympulse-ranking.js), para os cards automáticos
     const rankingLogRow = rows.find(r => r.key === 'gympulse_ranking_log');
     window.RANKING_LOG = (rankingLogRow && rankingLogRow.value) || {};
+    // Repost de quem marca a academia no Story (lib/zernio/repost-mencao.js): ligado/pausado + últimas marcações
+    const mencoesRow = rows.find(r => r.key === 'mencoes_reposts');
+    window.MENCOES = (mencoesRow && mencoesRow.value) || {};
     const doneRow = rows.find(r => r.key === 'done');
     const editsRow = rows.find(r => r.key === 'edits');
     const imagesRow = rows.find(r => r.key === 'images');

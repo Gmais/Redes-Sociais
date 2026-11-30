@@ -5,6 +5,7 @@
 //   retry-post    POST  republica um post que a Zernio marcou como falho (antes: /api/zernio-retry-post)
 //   cancel-post   POST  cancela um agendamento                        (antes: /api/zernio-cancel-post)
 //   media-upload  POST  prepara mídia no storage da Zernio            (antes: /api/zernio-media-upload)
+//   repost-mencao POST  reposta como Story da Academia o Story de quem marcou a academia (chamado pela BotPro)
 // Cada ação está em lib/zernio/ com o mesmo código que tinha no arquivo antigo.
 // As URLs antigas continuam funcionando por reescrita (vercel.json).
 
@@ -13,7 +14,8 @@ const handlers = {
   'post-status': require('../lib/zernio/post-status'),
   'retry-post': require('../lib/zernio/retry-post'),
   'cancel-post': require('../lib/zernio/cancel-post'),
-  'media-upload': require('../lib/zernio/media-upload')
+  'media-upload': require('../lib/zernio/media-upload'),
+  'repost-mencao': require('../lib/zernio/repost-mencao')
 };
 
 module.exports = async (req, res) => {
