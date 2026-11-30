@@ -25710,6 +25710,7 @@ function cardHTML(item,profile){
       <span class="ctag">${item.time}</span>
       <span class="cfmt${cfmtClass}" id="cfmt-${item.id}">${item.format}</span>
       <span class="ctitle">${item.title}</span>
+      ${String(item.id).includes('_prog_') && !hasValidImage(item.id) && !(pubData && pubData.status === 'ok') ? '<span class="sim-warn" style="background:#e53935;color:#fff" title="Programação sem imagem: este post não vai ser publicado. Coloque a imagem no card ou na opção da programação.">⚠️ sem imagem</span>' : ''}
       <span class="sim-warn" id="simw-${item.id}" style="display:none"></span>
     </div>
     <span class="cchev">▼</span>
@@ -27542,7 +27543,56 @@ function progRemoverOpcao(i) {
   progRender();
 }
 
-// Imagem por arquivo ou pelo Drive: vai para a Zernio e volta com um endereço público, que o publicador usa.
+// Imagem por arquivo ou pelo Drive: fica guardada de forma permanente no Storage do painel (bucket
+// "programacao"). Antes ia para a Zernio, cujo endereço é temporário (~7 dias): depois de uma semana o
+// rodízio quebrava com "Image not found". Na hora de agendar, o servidor copia a imagem para a Zernio
+// (lib/zernio/midia-permanente.js).
+async function progGuardarImagem(arquivo, empresa) {
+  const ext = (String(arquivo.name || '').match(/\.(jpe?g|png|webp)$/i) || [null, (arquivo.type || 'image/jpeg').split('/')[1]])[1].toLowerCase().replace('jpeg', 'jpg');
+  const caminho = (empresa || 'geral') + '/' + Date.now() + '_' + Math.random().toString(36).slice(2, 10) + '.' + ext;
+  const resp = await fetch(SUPABASE_URL + '/storage/v1/object/programacao/' + caminho, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY, 'Content-Type': arquivo.type || 'image/jpeg', 'x-upsert': 'false' },
+    body: arquivo
+  });
+  if (!resp.ok) {
+    const t = await resp.text().catch(() => '');
+    throw new Error('o armazenamento de imagens recusou (' + resp.status + (t ? ': ' + t.slice(0, 120) : '') + ')');
+  }
+  return SUPABASE_URL + '/storage/v1/object/public/programacao/' + caminho;
+}
+
+// Imagem de uma opção trocada (ou colocada onde não havia): os cards futuros dessa programação que
+// usavam a imagem antiga e ainda não foram agendados nem publicados passam a usar a nova. O card com
+// erro (ex.: a imagem antiga expirou na Zernio) volta para a fila de agendamento.
+function progAtualizarCardsDaOpcao(regra, antigas) {
+  const hoje = todayBR();
+  let n = 0;
+  Object.entries(regra.gerados || {}).forEach(([data, cardId]) => {
+    if (data < hoje) return;
+    const found = findItem(cardId);
+    if (!found) return;
+    const pub = getPublishData(cardId);
+    if (pub && ['ok', 'sent', 'publishing'].includes(pub.status)) return;
+    const img = getImageData(cardId);
+    const opcao = regra.variantes.find(v => {
+      const velha = antigas[v.id];
+      if (!velha || velha.imagem === v.imagem || !v.imagem) return false;
+      if (velha.imagem) return !!img && img.zernioUrl === velha.imagem; // usava a imagem antiga
+      return !img && found.item.title === (velha.titulo || regra.nome);  // estava sem imagem
+    });
+    if (!opcao) return;
+    const agora = new Date().toISOString();
+    setImageData(cardId, {
+      status: 'ok', viewUrl: opcao.imagem, zernioUrl: opcao.imagem, zernioStatus: 'ok', zernioAt: agora,
+      fileName: 'imagem-programada', isVideo: false, uploadedAt: agora
+    });
+    if (pub && pub.status === 'error') setPublishData(cardId, { status: 'error', reagendar: true, errorMsg: 'Imagem trocada na programação: o post é agendado de novo automaticamente.' });
+    n++;
+  });
+  return n;
+}
+
 function progEscolherArquivo(i) {
   const campo = document.getElementById('prog-file-' + i);
   if (campo) campo.click();
@@ -27558,7 +27608,7 @@ async function progArquivoEscolhido(i, input) {
   if (!alvo) return;
   showToast('📤 Enviando imagem...');
   try {
-    const url = await uploadMediaToZernio(normalizeMediaFile(arquivo), progEditando.empresa);
+    const url = await progGuardarImagem(normalizeMediaFile(arquivo), progEditando.empresa);
     alvo.imagem = url;
     alvo.imagemEnviada = true;
     alvo.imagemNome = arquivo.name;
@@ -27587,7 +27637,7 @@ function progBuscarDrive(i) {
     try {
       const blob = await downloadDriveFile(f.fileId);
       const tipo = f.fileType || blob.type || 'image/jpeg';
-      const url = await uploadMediaToZernio(new File([blob], f.fileName, { type: tipo }), empresa);
+      const url = await progGuardarImagem(new File([blob], f.fileName, { type: tipo }), empresa);
       alvo.imagem = url;
       alvo.imagemEnviada = true;
       alvo.imagemNome = f.fileName;
@@ -27624,6 +27674,16 @@ async function progSalvarRegra() {
   PROG.regras = existente ? PROG.regras.map(x => x.id === nova.id ? nova : x) : PROG.regras.concat([nova]);
   await progPersistir();
   const criados = progGerarJanela(7, true);
+  // Imagem trocada numa opção: atualiza os cards futuros que ainda não saíram
+  const antigas = {};
+  ((existente && existente.variantes) || []).forEach(v => { antigas[v.id] = v; });
+  const atualizados = existente ? progAtualizarCardsDaOpcao(nova, antigas) : 0;
+  if (atualizados) {
+    renderPanel(nova.empresa);
+    scheduleSync();
+    setTimeout(() => progAgendarPendentes(), 1500);
+    showToast('🖼️ ' + atualizados + ' post(s) da programação passaram a usar a imagem nova');
+  }
   progEditando = null;
   progRender();
   if (existente && existente.empresa !== nova.empresa) {
@@ -27709,7 +27769,7 @@ async function progAgendarPendentes() {
     cards.forEach(c => { if (Programacao.conteudoEmUso(getPublishData(c.id), agora)) ocupadas.add(progAssinatura(c)); });
     for (const card of cards) {
       const pub = getPublishData(card.id);
-      if (pub && pub.status && !Programacao.recusaRepetido(pub)) continue;
+      if (pub && pub.status && !Programacao.tentarDeNovo(pub)) continue;
       // Trava: card criado quando a programação era de outra empresa nunca é agendado
       // (o cron do servidor passa esse card para a empresa certa e cancela o agendamento antigo).
       const regraDoCard = PROG.regras.find(r => r.id === String(card.id).split('_')[2]);

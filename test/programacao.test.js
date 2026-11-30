@@ -164,4 +164,18 @@ const tresOpcoes = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
   assert.notStrictEqual(P.assinaturaConteudo('u1', ''), P.assinaturaConteudo('u2', ''));
 }
 
+{
+  // Opção sem imagem fica fora do rodízio quando há opção com imagem (30/11: "Milk 2" e "Segunda 1" sem imagem não saíram)
+  const regra = { id: 'r', nome: 'Promo', empresa: 'sorveteria', ativa: true, dias: [1], hora: '10:00', formato: 'Story', gerados: {}, proximo: 0,
+    variantes: [{ id: 'a', imagem: 'https://x/a.png' }, { id: 'b', imagem: '' }, { id: 'c', imagem: 'https://x/c.png' }] };
+  const { novos } = P.planejarRegra(regra, '2026-11-22', 21, []);
+  assert.deepStrictEqual(novos.map((n) => n.variante.id), ['a', 'c', 'a']);
+  const soSem = Object.assign({}, regra, { variantes: [{ id: 'x', imagem: '' }] });
+  assert.strictEqual(P.planejarRegra(soSem, '2026-11-22', 7, []).novos.length, 1, 'nenhuma com imagem: card é criado mesmo assim (com aviso no painel)');
+  assert.ok(P.tentarDeNovo({ status: 'error', reagendar: true, errorMsg: 'Imagem trocada' }));
+  assert.ok(P.tentarDeNovo({ status: 'error', errorMsg: P.AVISO_REPETIDO }));
+  assert.ok(!P.tentarDeNovo({ status: 'error', errorMsg: 'Image not found' }));
+  assert.ok(!P.tentarDeNovo({ status: 'sent', reagendar: true }));
+}
+
 console.log('programacao: ok');

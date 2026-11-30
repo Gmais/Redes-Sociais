@@ -195,6 +195,42 @@ assert.strictEqual(S.hojeBR(Date.parse('2026-11-23T02:30:00Z')), '2026-11-22', '
   assert.strictEqual(banco.zernio[0].corpo.scheduledFor, '2026-11-23T13:00:00.000Z');
 }
 
+// 12b. Imagem permanente (Storage do painel) é copiada para a Zernio na hora de agendar
+{
+  const chamadas = [];
+  const PERM = 'https://ggphrgfgckpsspbsguhp.supabase.co/storage/v1/object/public/programacao/sorveteria/1_a.png';
+  const f = async (url, opts = {}) => {
+    chamadas.push(url);
+    const resp = (body, status = 200, tipo) => ({ ok: status < 300, status, json: async () => body, arrayBuffer: async () => new ArrayBuffer(4), headers: { get: () => tipo || null } });
+    if (url === PERM) return resp({}, 200, 'image/png');
+    if (url.endsWith('/media/presign')) return resp({ uploadUrl: 'https://up.exemplo/x', publicUrl: 'https://media.zernio.com/temp/novo.png' });
+    if (url === 'https://up.exemplo/x') return resp({});
+    if (url === ZERNIO) { chamadas.corpo = JSON.parse(opts.body); return resp({ post: { _id: 'p1' } }); }
+    throw new Error('URL inesperada ' + url);
+  };
+  const r = await S.agendarNaZernio({ empresa: 'sorveteria', card: { date: '2026-11-23', time: '10h00', format: 'Story', texto: '' }, imagem: PERM, env: ENV, f, agora: DOMINGO });
+  assert.strictEqual(r.status, 'sent');
+  assert.strictEqual(chamadas.corpo.mediaItems[0].url, 'https://media.zernio.com/temp/novo.png', 'posta a cópia nova, não o link permanente');
+  // Imagem sumiu do Storage: erro claro, sem chamar /posts
+  const f404 = async (url) => ({ ok: false, status: 404, json: async () => ({}), headers: { get: () => null } });
+  const r2 = await S.agendarNaZernio({ empresa: 'sorveteria', card: { date: '2026-11-23', time: '10h00', format: 'Story' }, imagem: PERM, env: ENV, f: f404, agora: DOMINGO });
+  assert.strictEqual(r2.status, 'error');
+  assert.ok(/Storage/.test(r2.errorMsg));
+}
+
+// 12c. Card com erro e imagem trocada no painel (reagendar: true) volta para a fila
+{
+  const banco = criarBanco({
+    ...PROG({ id: 'promo', nome: 'Promo', empresa: 'academia', ativa: true, dias: [1], hora: '10:00', formato: 'Post', gerados: { '2026-11-23': ID }, proximo: 1, variantes: [VARIANTE] }),
+    edits: { [ID]: { date: '2026-11-23', time: '10h00', format: 'Post', title: 'Semana 1', texto: 'x' } },
+    images: { [ID]: { status: 'ok', zernioUrl: 'https://img.exemplo.com/nova.jpg' } },
+    published: { [ID]: { status: 'error', reagendar: true, errorMsg: 'Imagem trocada' } }
+  });
+  const res = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: DOMINGO, pausa: 0 });
+  assert.strictEqual(res.agendados, 1);
+  assert.strictEqual(banco.linhas.published[ID].status, 'sent');
+}
+
 // 13. Só agenda hoje e amanhã: card de 29/11 espera até 28/11 (dia anterior)
 {
   const ID29 = 'ac_prog_promo_20261129';

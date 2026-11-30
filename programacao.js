@@ -80,6 +80,14 @@
     return out;
   }
 
+  // Só as opções com imagem, quando existe pelo menos uma; senão a lista inteira (o card aparece no painel
+  // sem imagem, com aviso, para a pessoa completar).
+  function comImagemSeHouver(variantes) {
+    const lista = Array.isArray(variantes) ? variantes : [];
+    const com = lista.filter((v) => v && String(v.imagem || '').trim());
+    return com.length ? com : lista;
+  }
+
   // Opção da vez: a ordem se repete. Sem opções, nada.
   function escolherPelaOrdem(variantes, indice) {
     const lista = Array.isArray(variantes) ? variantes : [];
@@ -119,7 +127,8 @@
       const dia = diaSemana(data);
       const fixadas = r.variantes.filter((v) => v.dia === dia);
       const livres = r.variantes.filter((v) => v.dia == null);
-      const candidatas = fixadas.length ? fixadas : livres;
+      // Opção sem imagem nunca sai (a Zernio exige mídia): entra no rodízio só se nenhuma tiver imagem.
+      const candidatas = comImagemSeHouver(fixadas.length ? fixadas : livres);
       if (r.gerados[data]) {
         const atual = r.gerados[data];
         const daEmpresa = cardDaEmpresa(atual, r.empresa);
@@ -185,6 +194,12 @@
     return !!(pub && pub.status === 'error' && /already scheduled|posted to this account|recusa repetido/i.test(pub.errorMsg || ''));
   }
 
+  // Pode ser enviada de novo: recusa de repetido, ou erro em card cuja imagem foi trocada depois
+  // (reagendar: true, gravado pelo painel ao trocar a imagem da opção na programação).
+  function tentarDeNovo(pub) {
+    return recusaRepetido(pub) || !!(pub && pub.status === 'error' && pub.reagendar === true);
+  }
+
   // Esta publicação ainda prende o conteúdo na Zernio? (agendada, ou publicada há menos de 24h)
   function conteudoEmUso(pub, agoraMs) {
     if (!pub || !['sent', 'publishing', 'ok'].includes(pub.status)) return false;
@@ -195,7 +210,7 @@
   const api = {
     PREFIXO, iso, deslocar, diaSemana, pascoa, feriadosNacionais, ehFeriado,
     proximasDatas, escolherPelaOrdem, planejarRegra, dataHoraMs,
-    JANELA_REPETIDO_MS, AVISO_REPETIDO, assinaturaConteudo, recusaRepetido, conteudoEmUso, cardDaEmpresa
+    JANELA_REPETIDO_MS, AVISO_REPETIDO, assinaturaConteudo, recusaRepetido, tentarDeNovo, conteudoEmUso, cardDaEmpresa, comImagemSeHouver
   };
   raiz.Programacao = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

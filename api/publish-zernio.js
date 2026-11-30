@@ -25,6 +25,7 @@ function readBody(req) {
 }
 
 const { exigirLogin } = require('../lib/zernio-login');
+const { urlParaZernio, ehPermanente } = require('../lib/zernio/midia-permanente');
 
 module.exports = async (req, res) => {
   if (!(await exigirLogin(req, res))) return;
@@ -50,6 +51,13 @@ module.exports = async (req, res) => {
     }
 
     let publicUrl = zernioUrl;
+    // Imagem permanente das programações (Storage do painel): copia para a Zernio antes de publicar.
+    if (publicUrl && ehPermanente(publicUrl)) {
+      try { publicUrl = await urlParaZernio(publicUrl, apiKey); } catch (e) {
+        res.status(502).json({ error: e.message || 'Falha ao preparar a imagem da programação.' });
+        return;
+      }
+    }
 
     if (!publicUrl) {
       // Caminho antigo: sem URL pronta, baixa/sobe a imagem agora mesmo.
