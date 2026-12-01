@@ -255,6 +255,88 @@ async function statusRanking(body, res) {
   res.status(200).json({ ok: true, log: { status: entry.status, at: entry.at, telas: entry.feitos ? Object.keys(entry.feitos) : null }, stories });
 }
 
+// Ordem dos Stories do ranking mensal/semanal
+const TELAS_ORDEM = ['capa', 'beginner', 'amateur', 'elite', 'professional', 'geral', 'encerramento'];
+
+// Marcações (userTags) do post na Zernio, qualquer que seja o formato em que a Zernio as devolva
+function marcasDoPost(post, ig) {
+  const candidatos = [
+    ig && ig.platformSpecificData && ig.platformSpecificData.userTags,
+    ...((post && post.platforms) || []).filter((p) => p.platform === 'instagram').map((p) => p.platformSpecificData && p.platformSpecificData.userTags),
+    post && post.platformSpecificData && post.platformSpecificData.userTags,
+  ];
+  return candidatos.find((c) => Array.isArray(c)) || [];
+}
+
+// Reparo do ranking mensal/semanal: republica, sem o @ recusado, os Stories que falharam por marcação
+// (ou os pedidos em `telas`, ex.: apagados no Instagram). Agenda a partir de agora, na ordem das telas.
+// POST { acao: 'reparar', idempotencyKey, telas?, retirar?, imagens?, dryRun? }
+async function repararRanking(body, res) {
+  const apiKey = process.env.ZERNIO_API_KEY;
+  const key = String(body.idempotencyKey || '');
+  const entry = (await readLog())[key];
+  if (!entry || !entry.feitos) {
+    res.status(404).json({ error: 'chave nao encontrada no log (so ranking mensal/semanal)' });
+    return;
+  }
+  const pedidas = Array.isArray(body.telas) ? new Set(body.telas) : null;
+  const retirarPedidos = new Set((Array.isArray(body.retirar) ? body.retirar : []).map((u) => String(u).replace(/^@/, '').toLowerCase()));
+  const imagens = body.imagens || {};
+
+  const planos = [];
+  for (const tela of TELAS_ORDEM) {
+    const postId = entry.feitos[tela];
+    if (!postId) continue;
+    if (pedidas && !pedidas.has(tela)) continue;
+    let post = null;
+    try { const data = await zernio(`/posts/${postId}`, apiKey); post = data.post || data; } catch (e) { /* sem o post na Zernio: usa a imagem informada */ }
+    const ig = post ? ((post.platforms || []).find((p) => p.platform === 'instagram') || {}) : {};
+    // automático: só as telas que o Instagram recusou por marcação
+    if (!pedidas && !(String(ig.status || '').toLowerCase() === 'failed' && ehErroDeMarcacao(ig.errorMessage))) continue;
+    const recusados = new Set([...usuariosRecusados(ig.errorMessage), ...retirarPedidos]);
+    const marcas = marcasDoPost(post, ig);
+    const marcacoes = marcas.filter((m) => !recusados.has(String(m.username).toLowerCase()));
+    const url = (post && post.mediaItems && post.mediaItems[0] && post.mediaItems[0].url) || imagens[tela] || null;
+    planos.push({ tela, postIdAntigo: postId, url, marcacoes, removidas: marcas.length - marcacoes.length, erroAntigo: ig.errorMessage || null });
+  }
+
+  if (body.dryRun) {
+    res.status(200).json({
+      ok: true, dryRun: true,
+      plano: planos.map((p) => ({ tela: p.tela, temImagem: !!p.url, marcacoes: p.marcacoes.map((m) => m.username), removidas: p.removidas, erroAntigo: p.erroAntigo })),
+    });
+    return;
+  }
+  if (!planos.length) {
+    res.status(200).json({ ok: true, reparos: [], motivo: 'nenhuma tela para reparar' });
+    return;
+  }
+  const semImagem = planos.find((p) => !p.url);
+  if (semImagem) {
+    res.status(502).json({ error: `Sem a imagem da tela ${semImagem.tela}: informe imagens.${semImagem.tela}` });
+    return;
+  }
+
+  const horarios = horariosDosStories(Date.now() + ESPERA_PRIMEIRO_MS, planos.length);
+  const reparos = [];
+  try {
+    for (let i = 0; i < planos.length; i++) {
+      const p = planos[i];
+      const { created, marcados, semMarcacao } = await criarStory(apiKey, { url: p.url, quando: horarios[i], marcacoes: p.marcacoes });
+      const novoId = created.post ? created.post._id : created._id;
+      entry.feitos[p.tela] = novoId;
+      reparos.push({ tela: p.tela, postIdAntigo: p.postIdAntigo, postId: novoId, marcados, removidas: p.removidas, marcacaoRecusada: semMarcacao, quando: new Date(horarios[i]).toISOString() });
+    }
+  } finally {
+    // grava o que já saiu, mesmo que uma das telas falhe
+    if (reparos.length) {
+      const postIds = TELAS_ORDEM.filter((t) => entry.feitos[t]).map((t) => entry.feitos[t]);
+      await setLogEntry(key, { feitos: entry.feitos, postIds, reparos: [...(entry.reparos || []), ...reparos] });
+    }
+  }
+  res.status(200).json({ ok: true, reparos });
+}
+
 async function publicarMensal(body, res) {
   const problem = validarMensal(body);
   if (problem) {
@@ -352,6 +434,7 @@ module.exports = async (req, res) => {
     return;
   }
   if (body && body.acao === 'status') return statusRanking(body, res);
+  if (body && body.acao === 'reparar') return repararRanking(body, res).catch((e) => res.status(502).json({ error: e.message || 'Falha no reparo do ranking.' }));
   if (body && (body.kind === 'monthly' || body.kind === 'weekly')) return publicarMensal(body, res);
   const problem = validate(body);
   if (problem) {
