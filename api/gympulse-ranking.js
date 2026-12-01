@@ -183,6 +183,34 @@ async function criarStory(apiKey, { url, content = '', quando, marcacoes = [] })
   }
 }
 
+// Mensagens do Instagram/Zernio quando o problema é uma marcação (@ privado, inexistente ou inválido)
+function ehErroDeMarcacao(msg) {
+  return /private profile|invalid username|cannot load user|user ?tag/i.test(String(msg || ''));
+}
+
+// Cria o Story e confere na Zernio o status real (a publicação é assíncrona): até ~20s.
+// aoCriar({ postId, marcados, semMarcacao }) roda logo após a criação, para o log guardar o postId antes da espera.
+async function enviarStoryConfirmado(apiKey, opts, aoCriar) {
+  const { created, marcados, semMarcacao } = await criarStory(apiKey, opts);
+  const postId = created.post ? created.post._id : created._id;
+  if (aoCriar) await aoCriar({ postId, marcados, semMarcacao });
+  let status = 'pending';
+  let permalink = null;
+  let errorMessage = null;
+  for (let i = 0; i < 5; i++) {
+    await sleep(4000);
+    try {
+      const data = await zernio(`/posts/${postId}`, apiKey);
+      const post = data.post || data;
+      const ig = (post.platforms || []).find((p) => p.platform === 'instagram');
+      const igStatus = String((ig && ig.status) || '').toLowerCase();
+      if (igStatus === 'published') { status = 'published'; permalink = ig.platformPostUrl || null; break; }
+      if (igStatus === 'failed') { status = 'failed'; errorMessage = ig.errorMessage || 'Zernio reportou falha'; break; }
+    } catch (e) { /* tenta de novo */ }
+  }
+  return { postId, status, permalink, errorMessage, marcados, semMarcacao };
+}
+
 const tipoRanking = (body) => (body.kind === 'weekly' ? 'semanal' : 'mensal');
 const SEMANAL_A_PARTIR = 'T12:15:00-03:00'; // sábado (weekEnd), 12h15 de Brasília
 
@@ -365,32 +393,27 @@ module.exports = async (req, res) => {
     const vistos = new Set();
     const marcacoes = body.students.slice(0, 10).map((s) => usuarioInstagram(s.instagram))
       .filter((u) => u && !vistos.has(u) && vistos.add(u)).map((username) => ({ username }));
-    const { created, marcados, semMarcacao } = await criarStory(apiKey, { url: publicUrl, content: caption, marcacoes });
-    const postId = created.post ? created.post._id : created._id;
-    await setLogEntry(key, { status: 'sent', postId, publicUrl, theme: body.theme, marcados, marcacaoRecusada: semMarcacao });
-
-    // A Zernio publica de forma assincrona: confere ate ~20s; se ainda nao
-    // confirmou, devolve "pending" (o post segue sendo processado la).
-    let status = 'pending';
-    let permalink = null;
-    let errorMessage = null;
-    for (let i = 0; i < 5; i++) {
-      await sleep(4000);
-      try {
-        const data = await zernio(`/posts/${postId}`, apiKey);
-        const post = data.post || data;
-        const ig = (post.platforms || []).find((p) => p.platform === 'instagram');
-        const igStatus = String((ig && ig.status) || '').toLowerCase();
-        if (igStatus === 'published') { status = 'published'; permalink = ig.platformPostUrl || null; break; }
-        if (igStatus === 'failed') { status = 'failed'; errorMessage = ig.errorMessage || 'Zernio reportou falha'; break; }
-      } catch (e) { /* tenta de novo */ }
+    const gravarEnvio = (recusaAnterior) => (info) => setLogEntry(key, {
+      status: 'sent', postId: info.postId, publicUrl, theme: body.theme,
+      marcados: info.marcados, marcacaoRecusada: recusaAnterior || info.semMarcacao,
+    });
+    let envio = await enviarStoryConfirmado(apiKey, { url: publicUrl, content: caption, marcacoes }, gravarEnvio(null));
+    let marcacaoRecusada = envio.semMarcacao;
+    // O Instagram pode recusar uma marcação só depois que a Zernio aceitou o Story (@ privado ou
+    // inexistente), e aí o Story inteiro falha. Republica sem marcações para o ranking sair mesmo assim.
+    if (envio.status === 'failed' && marcacoes.length && ehErroDeMarcacao(envio.errorMessage)) {
+      marcacaoRecusada = 'Instagram recusou a marcação: ' + String(envio.errorMessage).slice(0, 200);
+      console.warn('[gympulse-ranking]', marcacaoRecusada);
+      envio = await enviarStoryConfirmado(apiKey, { url: publicUrl, content: caption, marcacoes: [] }, gravarEnvio(marcacaoRecusada));
     }
+    const { postId, status, permalink, errorMessage, marcados } = envio;
 
     if (status === 'published') await setLogEntry(key, { status: 'ok', permalink });
     if (status === 'failed') await setLogEntry(key, { status: 'error', errorMessage });
 
     res.status(status === 'failed' ? 502 : 200).json({
       ok: status !== 'failed', status, postId, permalink, error: errorMessage, theme: body.theme, bytes: png.length,
+      marcados, marcacaoRecusada,
     });
   } catch (e) {
     console.error('[gympulse-ranking]', e);
