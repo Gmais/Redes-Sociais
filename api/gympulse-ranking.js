@@ -317,12 +317,17 @@ async function repararRanking(body, res) {
     return;
   }
 
-  const horarios = horariosDosStories(Date.now() + ESPERA_PRIMEIRO_MS, planos.length);
+  // quando: horário do primeiro Story (ISO, no futuro); padrão: daqui a pouco
+  // legenda: texto do Story. A Zernio recusa conteúdo idêntico já publicado nas últimas 24h, então
+  // republicar a mesma arte pode exigir uma legenda diferente (Story não mostra legenda no Instagram)
+  const inicio = body.quando && Date.parse(body.quando) > Date.now() + 60000 ? Date.parse(body.quando) : Date.now() + ESPERA_PRIMEIRO_MS;
+  const legenda = String(body.legenda || '').slice(0, 500);
+  const horarios = horariosDosStories(inicio, planos.length);
   const reparos = [];
   try {
     for (let i = 0; i < planos.length; i++) {
       const p = planos[i];
-      const { created, marcados, semMarcacao } = await criarStory(apiKey, { url: p.url, quando: horarios[i], marcacoes: p.marcacoes });
+      const { created, marcados, semMarcacao } = await criarStory(apiKey, { url: p.url, content: legenda, quando: horarios[i], marcacoes: p.marcacoes });
       const novoId = created.post ? created.post._id : created._id;
       entry.feitos[p.tela] = novoId;
       reparos.push({ tela: p.tela, postIdAntigo: p.postIdAntigo, postId: novoId, marcados, removidas: p.removidas, marcacaoRecusada: semMarcacao, quando: new Date(horarios[i]).toISOString() });

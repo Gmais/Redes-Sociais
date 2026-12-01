@@ -111,11 +111,16 @@ const tagsDoCriado = (c) => (c.corpo.platforms[0].platformSpecificData.userTags 
 
   // 3. Telas pedidas (ex.: CTA apagada no Instagram): republica mesmo publicada, sem o @ indicado
   novoLog();
-  const r3 = await chamar({ acao: 'reparar', idempotencyKey: CHAVE, telas: ['encerramento'], retirar: ['@hadassaalmeidap'] });
+  const r3 = await chamar({
+    acao: 'reparar', idempotencyKey: CHAVE, telas: ['encerramento'], retirar: ['@hadassaalmeidap'],
+    legenda: 'Ranking do mês — reenvio', quando: '2099-01-01T12:00:00.000Z',
+  });
   assert.strictEqual(r3.code, 200, JSON.stringify(r3.body));
   assert.strictEqual(criados.length, 1);
   assert.strictEqual(criados[0].corpo.mediaItems[0].url, urlDe('en1'));
   assert.strictEqual(criados[0].corpo.platforms[0].platformSpecificData.userTags, undefined, 'sem marcações');
+  assert.strictEqual(criados[0].corpo.content, 'Ranking do mês — reenvio', 'legenda nova, para a Zernio não recusar como duplicado');
+  assert.strictEqual(criados[0].corpo.scheduledFor, '2099-01-01T12:00:00.000Z', 'primeiro horário informado');
   assert.strictEqual(estado.log[CHAVE].feitos.encerramento, 'n1');
 
   // 4. Chave que não é de ranking mensal/semanal
