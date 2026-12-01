@@ -188,6 +188,13 @@ function ehErroDeMarcacao(msg) {
   return /private profile|invalid username|cannot load user|user ?tag/i.test(String(msg || ''));
 }
 
+// Usernames que o Instagram não conseguiu carregar, como vêm na mensagem de erro
+function usuariosRecusados(msg) {
+  const m = String(msg || '').match(/cannot be accessed:\s*(.+)$/i);
+  if (!m) return [];
+  return m[1].split(/[,\s]+/).map((u) => u.replace(/^@/, '').toLowerCase()).filter(Boolean);
+}
+
 // Cria o Story e confere na Zernio o status real (a publicação é assíncrona): até ~20s.
 // aoCriar({ postId, marcados, semMarcacao }) roda logo após a criação, para o log guardar o postId antes da espera.
 async function enviarStoryConfirmado(apiKey, opts, aoCriar) {
@@ -400,11 +407,16 @@ module.exports = async (req, res) => {
     let envio = await enviarStoryConfirmado(apiKey, { url: publicUrl, content: caption, marcacoes }, gravarEnvio(null));
     let marcacaoRecusada = envio.semMarcacao;
     // O Instagram pode recusar uma marcação só depois que a Zernio aceitou o Story (@ privado ou
-    // inexistente), e aí o Story inteiro falha. Republica sem marcações para o ranking sair mesmo assim.
-    if (envio.status === 'failed' && marcacoes.length && ehErroDeMarcacao(envio.errorMessage)) {
+    // inexistente), e aí o Story inteiro falha. Tira de novo só os @ recusados e republica (até 3 vezes);
+    // se a mensagem não disser quem foi, republica sem nenhuma marcação.
+    let restantes = marcacoes;
+    for (let tentativa = 1; envio.status === 'failed' && restantes.length && ehErroDeMarcacao(envio.errorMessage) && tentativa <= 3; tentativa++) {
+      const recusados = usuariosRecusados(envio.errorMessage);
+      const sobram = restantes.filter((m) => !recusados.includes(String(m.username).toLowerCase()));
+      restantes = sobram.length < restantes.length ? sobram : [];
       marcacaoRecusada = 'Instagram recusou a marcação: ' + String(envio.errorMessage).slice(0, 200);
       console.warn('[gympulse-ranking]', marcacaoRecusada);
-      envio = await enviarStoryConfirmado(apiKey, { url: publicUrl, content: caption, marcacoes: [] }, gravarEnvio(marcacaoRecusada));
+      envio = await enviarStoryConfirmado(apiKey, { url: publicUrl, content: caption, marcacoes: restantes }, gravarEnvio(marcacaoRecusada));
     }
     const { postId, status, permalink, errorMessage, marcados } = envio;
 

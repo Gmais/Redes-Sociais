@@ -1,5 +1,5 @@
 // Ranking do dia do GymPulse: quando o Instagram recusa uma marcação depois que a Zernio aceitou o Story
-// (@ privado ou inexistente), o ranking tem de sair sem as marcações. Zernio e Supabase simulados (sem rede).
+// (@ privado ou inexistente), o ranking tem de sair sem o @ recusado. Zernio e Supabase simulados (sem rede).
 const assert = require('assert');
 const { Readable } = require('stream');
 
@@ -12,12 +12,14 @@ global.setTimeout = (fn, ms, ...args) => timerReal(fn, 0, ...args);
 
 const handler = require('../api/gympulse-ranking');
 
-// cenario: 'marcacao' = Instagram recusa quando há marcações; 'outro' = falha sem relação com marcação
+// Simulação do Instagram: falha quando alguma marcação está em `recusados`.
+// 'outro' = falha sem relação com marcação. `semNomes` = a mensagem não diz quem foi.
 let cenario = 'marcacao';
+let recusados = [];
+let semNomes = false;
 let estado = {};
 let posts = [];
 let contador = 0;
-const CHAVE = 'planeta-corpo-dia-2026-11-30';
 
 global.fetch = async (url, opts = {}) => {
   const ok = (body, status = 200) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
@@ -30,19 +32,21 @@ global.fetch = async (url, opts = {}) => {
   if (url === 'https://up.exemplo/x') return ok({});
   if (url.endsWith('/posts') && opts.method === 'POST') {
     const corpo = JSON.parse(opts.body);
-    const marcado = !!corpo.platforms[0].platformSpecificData.userTags;
-    const post = { id: 'p' + (++contador), marcado };
-    posts.push({ ...corpo, id: post.id });
-    return ok({ post: { _id: post.id } });
+    const id = 'p' + (++contador);
+    posts.push({ ...corpo, id });
+    return ok({ post: { _id: id } });
   }
   const verPost = url.match(/\/posts\/(p\d+)$/);
   if (verPost) {
     const post = posts.find((p) => p.id === verPost[1]);
-    if (cenario === 'marcacao' && post.platforms[0].platformSpecificData.userTags) {
-      return ok({ post: { platforms: [{ platform: 'instagram', status: 'failed', errorMessage: 'Cannot load user with a private profile or invalid username. The following user(s) cannot be accessed: aluna.privada' }] } });
-    }
+    const tags = post.platforms[0].platformSpecificData.userTags || [];
     if (cenario === 'outro') {
       return ok({ post: { platforms: [{ platform: 'instagram', status: 'failed', errorMessage: 'Media could not be processed' }] } });
+    }
+    const alvo = tags.find((t) => recusados.includes(t.username));
+    if (cenario === 'marcacao' && alvo) {
+      const msg = 'Cannot load user with a private profile or invalid username.' + (semNomes ? '' : ' The following user(s) cannot be accessed: ' + alvo.username);
+      return ok({ post: { platforms: [{ platform: 'instagram', status: 'failed', errorMessage: msg }] } });
     }
     return ok({ post: { platforms: [{ platform: 'instagram', status: 'published', platformPostUrl: 'https://instagram.exemplo/p/' + verPost[1] }] } });
   }
@@ -58,44 +62,61 @@ async function chamar(body) {
   return res;
 }
 
+const tagsDe = (post) => (post.platforms[0].platformSpecificData.userTags || []).map((t) => t.username);
 const aluno = (name, instagram, points) => ({ name, instagram, points, calories: 100, minutes: 30, avatarUrl: null, avatarColor: 'hsl(20, 80%, 50%)' });
-const corpoDia = () => ({
-  version: 1, idempotencyKey: CHAVE, theme: 'gold', tenant: { name: 'Planeta Corpo Club+' },
+const corpoDia = (chave = 'planeta-corpo-dia-2026-11-30') => ({
+  version: 1, idempotencyKey: chave, theme: 'gold', tenant: { name: 'Planeta Corpo Club+' },
   weekdayLabel: 'Segunda', dateLabel: '30/11', mode: 'publish',
   students: [aluno('Ana', '@aluna.privada', 900), aluno('Bia', '@bia.ok', 800), aluno('Cris', '@cris.ok', 700)],
 });
+const reset = (c = 'marcacao', rec = [], sem = false) => { cenario = c; recusados = rec; semNomes = sem; estado = {}; posts = []; };
 
 (async () => {
-  // 1. Marcação recusada pelo Instagram depois do aceite: republica sem marcações e o ranking sai
-  cenario = 'marcacao'; estado = {}; posts = [];
+  // 1. Um @ recusado: tira só ele e republica com os outros dois
+  reset('marcacao', ['aluna.privada']);
   const r1 = await chamar(corpoDia());
   assert.strictEqual(r1.code, 200, JSON.stringify(r1.body));
   assert.strictEqual(r1.body.status, 'published');
-  assert.strictEqual(posts.length, 2, 'primeiro com marcação, depois sem');
-  assert.ok(posts[0].platforms[0].platformSpecificData.userTags, 'primeira tentativa leva as marcações');
-  assert.strictEqual(posts[1].platforms[0].platformSpecificData.userTags, undefined, 'republicação sem marcações');
-  assert.strictEqual(r1.body.marcados, 0);
-  assert.match(r1.body.marcacaoRecusada, /Instagram recusou a marcação/);
-  assert.strictEqual(estado.log[CHAVE].status, 'ok');
-  assert.strictEqual(estado.log[CHAVE].postId, 'p2', 'o log aponta para o Story que saiu');
+  assert.strictEqual(posts.length, 2);
+  assert.deepStrictEqual(tagsDe(posts[0]), ['aluna.privada', 'bia.ok', 'cris.ok']);
+  assert.deepStrictEqual(tagsDe(posts[1]), ['bia.ok', 'cris.ok'], 'só a aluna recusada sai');
+  assert.strictEqual(r1.body.marcados, 2);
+  assert.match(r1.body.marcacaoRecusada, /Instagram recusou a marcação.*aluna\.privada/);
+  assert.strictEqual(estado.log['planeta-corpo-dia-2026-11-30'].status, 'ok');
+  assert.strictEqual(estado.log['planeta-corpo-dia-2026-11-30'].postId, 'p2', 'o log aponta para o Story que saiu');
 
-  // 2. Falha que não é de marcação: não republica (evita duplicar Story)
-  cenario = 'outro'; estado = {}; posts = [];
-  const r2 = await chamar(Object.assign(corpoDia(), { idempotencyKey: 'planeta-corpo-dia-2026-12-01' }));
-  assert.strictEqual(r2.code, 502);
-  assert.strictEqual(r2.body.status, 'failed');
+  // 2. Dois @ recusados em sequência: a segunda republicação tira o outro também
+  reset('marcacao', ['aluna.privada', 'bia.ok']);
+  const r2 = await chamar(corpoDia('planeta-corpo-dia-2026-11-28'));
+  assert.strictEqual(r2.code, 200, JSON.stringify(r2.body));
+  assert.strictEqual(posts.length, 3);
+  assert.deepStrictEqual(tagsDe(posts[2]), ['cris.ok']);
+  assert.strictEqual(r2.body.marcados, 1);
+
+  // 3. Mensagem sem o nome do aluno: republica sem nenhuma marcação
+  reset('marcacao', ['aluna.privada'], true);
+  const r3 = await chamar(corpoDia('planeta-corpo-dia-2026-11-27'));
+  assert.strictEqual(r3.code, 200, JSON.stringify(r3.body));
+  assert.strictEqual(posts.length, 2);
+  assert.strictEqual(posts[1].platforms[0].platformSpecificData.userTags, undefined);
+  assert.strictEqual(r3.body.marcados, 0);
+
+  // 4. Falha que não é de marcação: não republica (evita duplicar Story)
+  reset('outro');
+  const r4 = await chamar(corpoDia('planeta-corpo-dia-2026-12-01'));
+  assert.strictEqual(r4.code, 502);
+  assert.strictEqual(r4.body.status, 'failed');
   assert.strictEqual(posts.length, 1, 'sem republicação');
   assert.strictEqual(estado.log['planeta-corpo-dia-2026-12-01'].status, 'error');
 
-  // 3. Sem nenhuma marcação no ranking: publica normal, uma vez só
-  cenario = 'marcacao'; estado = {}; posts = [];
-  const sem = corpoDia();
+  // 5. Sem nenhuma marcação no ranking: publica normal, uma vez só
+  reset('marcacao', ['aluna.privada']);
+  const sem = corpoDia('planeta-corpo-dia-2026-11-29');
   sem.students = sem.students.map((s) => Object.assign({}, s, { instagram: null }));
-  sem.idempotencyKey = 'planeta-corpo-dia-2026-11-29';
-  const r3 = await chamar(sem);
-  assert.strictEqual(r3.code, 200, JSON.stringify(r3.body));
+  const r5 = await chamar(sem);
+  assert.strictEqual(r5.code, 200, JSON.stringify(r5.body));
   assert.strictEqual(posts.length, 1);
-  assert.strictEqual(r3.body.marcacaoRecusada, null);
+  assert.strictEqual(r5.body.marcacaoRecusada, null);
 
   global.setTimeout = timerReal;
   console.log('ranking-dia-marcacao: ok');
