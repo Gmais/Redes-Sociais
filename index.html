@@ -26878,6 +26878,7 @@ function saveEdit() {
   closeModalDirect();
   showToast();
   pushRemoteState(); // explicit save = sync immediately, don't wait on debounce
+  reagendarNoHorarioDoCard(item.id); // se o agendamento na Zernio estiver em outro horário, refaz no horário do card
 }
 
 function showToast(msg) {
@@ -28436,6 +28437,43 @@ function updateScheduleHint(){
     hint.textContent = '✅ A Zernio publica sozinha no horário, mesmo com o painel fechado.';
   }
 }
+// Data e horário do card são a fonte: guarda no card (e no painel remoto), para o card e o agendamento baterem
+function gravarDataHoraDoCard(item, date, time){
+  item.date = date;
+  item.time = time;
+  const atual = JSON.parse(localStorage.getItem('edits_' + item.id) || '{}');
+  localStorage.setItem('edits_' + item.id, JSON.stringify({ ...atual, date, time }));
+  PENDING.edits.add(item.id);
+  pushRemoteState();
+}
+
+// Se o card mudou de horário e já há postagem agendada em outro horário, refaz o agendamento no horário do card
+async function reagendarNoHorarioDoCard(id){
+  const found = findItem(id);
+  if (!found) return;
+  const { item, profile } = found;
+  const pub = getPublishData(id);
+  const alvo = scheduledUtcMs(item.date, item.time);
+  if (!isScheduledFuture(pub) || alvo === null || isNaN(alvo)) return;
+  if (Math.abs(alvo - Date.parse(pub.scheduledFor)) < 60000) return;
+  if (alvo <= Date.now() + 60000) { showToast('⚠️ O horário do card já passou — use REAGENDAR para escolher outro'); return; }
+  if (!hasValidImage(id)) { showToast('⚠️ Sem imagem válida: o agendamento continua no horário antigo'); return; }
+  const iso = new Date(alvo).toISOString();
+  try {
+    const resp = await fetch('/api/zernio?acao=cancel-post', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile, postId: pub.postId })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Falha ao cancelar o agendamento anterior.');
+  } catch (e) {
+    showToast('⚠️ ' + e.message);
+    return;
+  }
+  showToast('📅 Reagendando para ' + fmtSched(iso) + '…');
+  publishToInstagram(id, iso);
+}
+
 async function confirmSchedule(now){
   const el = document.getElementById('schedModal');
   const id = el && el.dataset.id;
@@ -28460,6 +28498,10 @@ async function confirmSchedule(now){
       showToast('⚠️ ' + e.message);
       return;
     }
+  }
+  if (!now && scheduledFor) {
+    gravarDataHoraDoCard(found.item, document.getElementById('sched-date').value, document.getElementById('sched-time').value);
+    renderAll();
   }
   closeScheduleModal();
   publishToInstagram(id, scheduledFor);
