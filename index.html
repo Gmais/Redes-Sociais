@@ -25911,13 +25911,17 @@ function mencoesBarHTML(){
   const m = window.MENCOES || {};
   const ativo = m.ativo !== false;
   const itens = (m.itens || []).slice(0, 8);
+  // Sem linha salva no banco: o servidor trata como ligado, mas nenhuma marcação chegou ainda
+  const semRegistro = m.ativo === undefined && !itens.length;
   const quando = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const rotulo = { ok: '✅ repostado', erro: '⚠️ erro', pausado: '⏸️ não repostado (pausado)', publicando: '⏳ publicando' };
   const lista = itens.length
     ? itens.map(i => `<div style="font-size:12px;padding:3px 0">${quando(i.at)} · ${i.username ? '@' + escHtmlRk(i.username) : escHtmlRk(i.nome || 'aluno')} · ${i.tipo === 'video' ? 'vídeo' : 'foto'} · ${rotulo[i.status] || escHtmlRk(i.status)}${i.erro ? ' — ' + escHtmlRk(i.erro) : ''}</div>`).join('')
     : '<div style="font-size:12px;padding:3px 0">Nenhuma marcação recebida ainda.</div>';
   return `<div class="auto-bar"><button class="auto-btn${ativo ? ' on' : ''}" onclick="toggleMencoes()"><span>🔁 Repostar quem marca a academia</span><span class="auto-sw"></span></button><span class="auto-info">${ativo
-    ? 'Ligado — quando alguém marca a academia no Story, a academia reage com ❤️ e reposta no Story dela, marcando a pessoa.'
+    ? (semRegistro
+      ? 'Ligado por padrão, mas ainda não chegou nenhuma marcação. Se alguém marcou a academia e nada apareceu aqui, a chamada da BotPro não está chegando ao servidor.'
+      : 'Ligado — quando alguém marca a academia no Story, a academia reage com ❤️ e reposta no Story dela, marcando a pessoa.')
     : 'Pausado — as marcações são só registradas, nada é repostado.'}</span></div>
 <details style="margin:-6px 0 14px 4px"><summary style="cursor:pointer;font-size:12px;opacity:.75">Últimas marcações</summary>${lista}</details>`;
 }
