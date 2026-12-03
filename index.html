@@ -27657,6 +27657,28 @@ function progEscolherArquivo(i) {
   if (campo) campo.click();
 }
 
+// Imagem enviada numa opção de programação que já existe: grava na hora, sem esperar o botão Salvar.
+// Antes ficava só na tela; se a janela fechasse sem Salvar, a imagem sumia e o card saía "sem imagem".
+// Programação nova não tem ID salvo ainda: a imagem entra junto com o Salvar (devolve false).
+async function progImagemNaHora(alvo) {
+  const existente = progEditando && progEditando.id ? PROG.regras.find(x => x.id === progEditando.id) : null;
+  if (!existente) return false;
+  const v = (existente.variantes || []).find(x => x.id === alvo.id);
+  if (!v) return false;
+  const antigas = {};
+  antigas[v.id] = Object.assign({}, v);
+  Object.assign(v, { imagem: alvo.imagem, imagemEnviada: true, imagemNome: alvo.imagemNome || '' });
+  await progPersistir();
+  // Cards futuros dessa opção que ainda não saíram passam a usar a imagem nova (mesmo caminho do Salvar)
+  const atualizados = progAtualizarCardsDaOpcao(existente, antigas);
+  if (atualizados) {
+    renderPanel(existente.empresa);
+    scheduleSync();
+    setTimeout(() => progAgendarPendentes(), 1500);
+  }
+  return true;
+}
+
 async function progArquivoEscolhido(i, input) {
   const arquivo = input.files && input.files[0];
   input.value = '';
@@ -27671,8 +27693,9 @@ async function progArquivoEscolhido(i, input) {
     alvo.imagem = url;
     alvo.imagemEnviada = true;
     alvo.imagemNome = arquivo.name;
+    const salva = await progImagemNaHora(alvo);
     progRender();
-    showToast('✅ Imagem pronta');
+    showToast(salva ? '✅ Imagem salva na programação' : '✅ Imagem pronta: clique em Salvar programação');
   } catch (e) {
     showToast('⚠️ Não foi possível enviar a imagem: ' + (e.message || 'erro'));
   }
@@ -27700,8 +27723,9 @@ function progBuscarDrive(i) {
       alvo.imagem = url;
       alvo.imagemEnviada = true;
       alvo.imagemNome = f.fileName;
+      const salva = await progImagemNaHora(alvo);
       progRender();
-      showToast('✅ Imagem do Drive pronta');
+      showToast(salva ? '✅ Imagem do Drive salva na programação' : '✅ Imagem do Drive pronta: clique em Salvar programação');
     } catch (e) {
       showToast('⚠️ Não foi possível usar a imagem do Drive: ' + (e.message || 'erro'));
     }
