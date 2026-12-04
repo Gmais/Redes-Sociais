@@ -29,7 +29,9 @@ function criarBanco(estado = {}, respostasZernio = []) {
     }
     if (url.endsWith('/rest/v1/rpc/merge_panel_state')) {
       Object.keys(corpo.patches).forEach((k) => {
-        linhas[k] = Object.assign({}, linhas[k] || {}, corpo.patches[k]);
+        // "deleted" é lista: o banco faz a união sem repetir (setup_instagran_supabase.sql)
+        if (k === 'deleted') linhas[k] = Array.from(new Set([].concat(linhas[k] || [], corpo.patches[k])));
+        else linhas[k] = Object.assign({}, linhas[k] || {}, corpo.patches[k]);
       });
       return resposta(200, '');
     }
@@ -51,7 +53,7 @@ const DOMINGO = Date.parse('2026-11-22T11:30:00Z'); // 22/11, 08:30 em Brasília
 const SEGUNDA = Date.parse('2026-11-23T11:30:00Z'); // 23/11, 08:30 em Brasília
 const SEGUNDA_30 = Date.parse('2026-11-30T11:30:00Z');
 const VARIANTE = { id: 'a', titulo: 'Semana 1', texto: 'Texto da semana 1', imagem: 'https://img.exemplo.com/a.jpg' };
-const SEM_CRIAR = { criados: 0, agendados: 0, erros: 0, sem_dados: 0, sem_chave: 0, pendentes_proxima_execucao: 0, aguardando: 0, trocados: 0, empresa_errada: 0, cancelados: 0 };
+const SEM_CRIAR = { criados: 0, agendados: 0, erros: 0, sem_dados: 0, sem_chave: 0, pendentes_proxima_execucao: 0, aguardando: 0, trocados: 0, empresa_errada: 0, cancelados: 0, programacao_excluida: 0 };
 
 function regra(extra = {}) {
   return Object.assign({
@@ -60,6 +62,8 @@ function regra(extra = {}) {
   }, extra);
 }
 const PROG = (r) => ({ programacao: { regras: [r], feriadosExtras: [] } });
+// Programação que existe mas não gera card novo (o teste traz os cards prontos)
+const EXISTE = (id, empresa) => ({ regras: [regra({ id, empresa, dias: [] })], feriadosExtras: [] });
 
 // 1. Data no fuso de Brasília
 assert.strictEqual(S.hojeBR(DOMINGO), '2026-11-22');
@@ -236,7 +240,7 @@ assert.strictEqual(S.hojeBR(Date.parse('2026-11-23T02:30:00Z')), '2026-11-22', '
   const ID29 = 'ac_prog_promo_20261129';
   const card29 = { date: '2026-11-29', time: '09h00', format: 'Post', title: 'Dom', texto: 'Texto', secoes: [] };
   const banco = criarBanco({
-    programacao: { regras: [], feriadosExtras: [] },
+    programacao: EXISTE('promo', 'academia'),
     edits: { [ID29]: card29 },
     images: { [ID29]: { status: 'ok', zernioUrl: 'https://img.exemplo.com/c.jpg', zernioStatus: 'ok' } }
   });
@@ -253,7 +257,7 @@ assert.strictEqual(S.hojeBR(Date.parse('2026-11-23T02:30:00Z')), '2026-11-22', '
 {
   const ID_SEM_TEXTO = 'so_prog_promo_20261123';
   const banco = criarBanco({
-    programacao: { regras: [], feriadosExtras: [] },
+    programacao: EXISTE('promo', 'sorveteria'),
     edits: { [ID_SEM_TEXTO]: { date: '2026-11-23', time: '09h00', format: 'Story', title: 'Só imagem', texto: '', secoes: [] } },
     images: { [ID_SEM_TEXTO]: { status: 'ok', zernioUrl: 'https://img.exemplo.com/s.jpg', zernioStatus: 'ok' } }
   });
@@ -273,7 +277,7 @@ const Programacao_AVISO = require('../programacao.js').AVISO_REPETIDO;
   const URL = 'https://img.exemplo.com/igual.jpg';
   const cardDom = (date) => ({ date, time: '10h00', format: 'Story', title: 'Domingo', texto: '', secoes: [] });
   const banco = criarBanco({
-    programacao: { regras: [], feriadosExtras: [] },
+    programacao: EXISTE('dom', 'sorveteria'),
     edits: { [ID_ANTES]: cardDom('2026-11-22'), [ID_DEPOIS]: cardDom('2026-11-29') },
     images: { [ID_ANTES]: { status: 'ok', zernioUrl: URL }, [ID_DEPOIS]: { status: 'ok', zernioUrl: URL } },
     published: {
@@ -299,7 +303,7 @@ const Programacao_AVISO = require('../programacao.js').AVISO_REPETIDO;
   const URL = 'https://img.exemplo.com/diaria.jpg';
   const card = (date) => ({ date, time: '10h00', format: 'Story', title: 'Diária', texto: '', secoes: [] });
   const banco = criarBanco({
-    programacao: { regras: [], feriadosExtras: [] },
+    programacao: EXISTE('d', 'sorveteria'),
     edits: { so_prog_d_20261124: card('2026-11-24'), so_prog_d_20261123: card('2026-11-23') },
     images: { so_prog_d_20261124: { status: 'ok', zernioUrl: URL }, so_prog_d_20261123: { status: 'ok', zernioUrl: URL } }
   });
@@ -405,6 +409,54 @@ const Programacao_AVISO = require('../programacao.js').AVISO_REPETIDO;
   assert.strictEqual(banco.linhas.published[APAGADO].status, 'error');
   assert.ok(banco.linhas.published[APAGADO].errorMsg.includes('apagado'));
   assert.strictEqual(banco.linhas.published.so_velho_1.status, 'sent', 'post que já passou não é tocado');
+}
+
+// 22. Programação excluída ("Blue Week" depois de acabar): o agendado futuro é cancelado na Zernio e o
+//     card apagado; o futuro sem envio é apagado; o publicado e o de dia passado ficam no histórico.
+{
+  const BW = (d) => 'so_prog_blue_202612' + d;
+  const card = (date) => ({ date, time: '10h00', format: 'Story', title: 'Blue', texto: '' });
+  const img = { status: 'ok', zernioUrl: 'https://img.exemplo.com/blue.png', zernioStatus: 'ok' };
+  const estado = {
+    programacao: { regras: [regra()], feriadosExtras: [] },
+    edits: { [BW('04')]: card('2026-12-04'), [BW('03')]: card('2026-12-03'), [BW('07')]: card('2026-12-07'), [BW('08')]: card('2026-12-08'), [BW('05')]: card('2026-12-05') },
+    images: { [BW('04')]: img, [BW('03')]: img, [BW('07')]: img, [BW('05')]: img },
+    published: {
+      [BW('04')]: { status: 'ok', scheduledFor: '2026-12-04T13:00:00.000Z' },
+      [BW('07')]: { status: 'sent', postId: 'zBlue07', scheduledFor: '2026-12-07T13:00:00.000Z' }
+    },
+    deleted: []
+  };
+  const SEXTA = Date.parse('2026-12-04T14:00:00Z'); // 11h em Brasília
+  const banco = criarBanco(estado, [{ status: 200, body: {} }]);
+  const res = await S.gerarEAgendar({ env: ENV, f: banco.f, agora: SEXTA, pausa: 0 });
+  const apagados = Object.values(banco.linhas.deleted);
+  assert.strictEqual(res.cancelados, 1, 'só o agendado de segunda é cancelado na Zernio');
+  assert.strictEqual(res.programacao_excluida, 3, 'segunda, terça e o sábado sem envio saem do calendário');
+  assert.strictEqual(banco.zernio.length, 1, 'nada da programação excluída é agendado; só o cancelamento');
+  assert.strictEqual(banco.zernio[0].corpo, undefined, 'a chamada é o DELETE');
+  assert.ok(apagados.includes(BW('07')) && apagados.includes(BW('08')) && apagados.includes(BW('05')));
+  assert.ok(!apagados.includes(BW('04')) && !apagados.includes(BW('03')), 'publicado e dia passado ficam');
+  assert.strictEqual(banco.linhas.published[BW('04')].status, 'ok');
+  assert.strictEqual(banco.linhas.published[BW('07')].status, 'error');
+  assert.ok(banco.linhas.published[BW('07')].errorMsg.includes('excluída'));
+
+  // Zernio fora do ar: o agendado fica (com aviso) e a execução seguinte tenta de novo
+  const banco2 = criarBanco(estado, [{ status: 503, body: { error: 'fora do ar' } }]);
+  const res2 = await S.gerarEAgendar({ env: ENV, f: banco2.f, agora: SEXTA, pausa: 0 });
+  assert.strictEqual(res2.cancelados, 0);
+  assert.ok(!Object.values(banco2.linhas.deleted).includes(BW('07')), 'sem cancelar, o card não é apagado');
+  assert.ok(banco2.linhas.published[BW('07')].cancelErro.includes('fora do ar'));
+  const res3 = await S.gerarEAgendar({ env: ENV, f: banco2.f, agora: SEXTA, pausa: 0 });
+  assert.strictEqual(res3.cancelados, 1, 'a execução seguinte cancela');
+
+  // Sem a programação lida do banco: nada é apagado nem agendado
+  const semProg = Object.assign({}, estado);
+  delete semProg.programacao;
+  const banco3 = criarBanco(semProg);
+  const res4 = await S.gerarEAgendar({ env: ENV, f: banco3.f, agora: SEXTA, pausa: 0 });
+  assert.strictEqual(res4.programacao_excluida, 0);
+  assert.strictEqual(banco3.zernio.length, 0, 'card sem programação conhecida não vai à Zernio');
 }
 
 console.log('programacao-servidor: ok');

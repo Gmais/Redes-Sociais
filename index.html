@@ -27258,21 +27258,41 @@ async function deleteCard(id, profile) {
   const ok = confirm('🗑️ Excluir este card?\n\n"' + item.title + '"\n\nEssa ação não pode ser desfeita.');
   if (!ok) return;
   // Post ainda agendado na Zernio: cancela antes (apagar só o card deixava o post sair no horário).
-  const pub = getPublishData(id);
-  if (pub && pub.status === 'sent' && pub.postId && isScheduledFuture(pub)) {
-    try {
-      const resp = await fetch('/api/zernio?acao=cancel-post', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile, postId: pub.postId })
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) throw new Error(data.error || 'Falha ao cancelar o agendamento.');
-    } catch (e) {
-      // O card não é apagado: o cron só cancela agendamento de card apagado uma vez por dia (08h30).
-      showToast('⚠️ Card não excluído: o agendamento na Zernio não foi cancelado (' + e.message + ')');
-      return;
-    }
+  const erro = await cancelarAgendamentoDoCard(id, profile);
+  if (erro) {
+    // O card não é apagado: o cron só cancela agendamento de card apagado uma vez por dia (08h30).
+    showToast('⚠️ Card não excluído: o agendamento na Zernio não foi cancelado (' + erro + ')');
+    return;
   }
+  if (removerCardDoPainel(id, profile)) {
+    save();
+    renderAll();
+    buildHist();
+    pushRemoteState();
+    showToast('🗑️ Card excluído e sincronizado');
+  }
+}
+
+// Cancela na Zernio o agendamento futuro do card, se houver. Devolve '' se cancelou (ou não havia
+// nada a cancelar) e a mensagem de erro se a Zernio não cancelou.
+async function cancelarAgendamentoDoCard(id, profile) {
+  const pub = getPublishData(id);
+  if (!(pub && pub.status === 'sent' && pub.postId && isScheduledFuture(pub))) return '';
+  try {
+    const resp = await fetch('/api/zernio?acao=cancel-post', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile, postId: pub.postId })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Falha ao cancelar o agendamento.');
+    return '';
+  } catch (e) {
+    return e.message || 'Falha ao cancelar o agendamento.';
+  }
+}
+
+// Tira o card do painel e o marca como apagado (para não voltar do Supabase). Quem chama grava e redesenha.
+function removerCardDoPainel(id, profile) {
   const idx = CONTENT[profile].findIndex(c => c.id === id);
   if (idx > -1) {
     CONTENT[profile].splice(idx, 1);
@@ -27297,12 +27317,9 @@ async function deleteCard(id, profile) {
         localStorage.setItem('deleted_legacy_ignore', JSON.stringify(legacyIgnore.filter(function(x){ return x !== id; })));
       }
     } catch(e) {}
-    save();
-    renderAll();
-    buildHist();
-    pushRemoteState();
-    showToast('🗑️ Card excluído e sincronizado');
+    return true;
   }
+  return false;
 }
 
 // ── NOVA POSTAGEM ──────────────────────────────────────────────────────────
@@ -27823,11 +27840,28 @@ async function progAlternar(id) {
 
 async function progExcluirRegra(id) {
   const r = PROG.regras.find(x => x.id === id);
-  if (!r || !confirm('Excluir a programação "' + r.nome + '"? Os posts já criados continuam no calendário.')) return;
+  if (!r || !confirm('Excluir a programação "' + r.nome + '"?\n\nOs posts dela que ainda não saíram são apagados e o agendamento na Zernio é cancelado. Os já publicados continuam no histórico.')) return;
+  // Posts futuros desta programação: cancela na Zernio e apaga o card (antes ficavam e saíam no horário,
+  // como a "Blue Week" depois de acabar).
+  const agora = Date.now() + 60000;
+  const futuros = [];
+  ['academia', 'sorveteria', 'gympulse'].forEach(p => CONTENT[p].forEach(c => {
+    if (Programacao.regraDoCard(c.id) === id && Programacao.cardAindaNaoSaiu(c, getPublishData(c.id), agora)) futuros.push({ id: c.id, profile: p });
+  }));
+  let apagados = 0;
+  let falhas = 0;
+  for (const c of futuros) {
+    // Se a Zernio não cancelar, o card fica; o cron das 08h30 tenta cancelar de novo (programação excluída).
+    if (await cancelarAgendamentoDoCard(c.id, c.profile)) { falhas++; continue; }
+    if (removerCardDoPainel(c.id, c.profile)) apagados++;
+  }
   PROG.regras = PROG.regras.filter(x => x.id !== id);
   await progPersistir();
+  if (apagados) { save(); renderAll(); buildHist(); pushRemoteState(); }
   progEditando = null;
   progRender();
+  if (falhas) showToast('⚠️ Programação excluída, mas ' + falhas + ' post(s) não foram cancelados na Zernio. O robô das 08h30 tenta de novo.');
+  else showToast('🗑️ Programação excluída' + (apagados ? ': ' + apagados + ' post(s) futuros cancelados' : ''));
 }
 
 async function progSalvarFeriados(valor) {
@@ -27865,8 +27899,9 @@ async function progAgendarPendentes() {
       if (pub && pub.status && !Programacao.tentarDeNovo(pub)) continue;
       // Trava: card criado quando a programação era de outra empresa nunca é agendado
       // (o cron do servidor passa esse card para a empresa certa e cancela o agendamento antigo).
-      const regraDoCard = PROG.regras.find(r => r.id === String(card.id).split('_')[2]);
-      if (regraDoCard && !Programacao.cardDaEmpresa(card.id, regraDoCard.empresa)) continue;
+      const regraDoCard = PROG.regras.find(r => r.id === Programacao.regraDoCard(card.id));
+      // Card de programação excluída (ou ainda não carregada) nunca é agendado.
+      if (!regraDoCard || !Programacao.cardDaEmpresa(card.id, regraDoCard.empresa)) continue;
       const ms = quando(card);
       if (!(ms > agora + 60000)) continue;
       if (!hasValidImage(card.id)) continue;

@@ -103,6 +103,21 @@
     return !!PREFIXO[empresa] && String(cardId || '').startsWith(PREFIXO[empresa] + '_prog_');
   }
 
+  // ID da programação dona do card (so_prog_<programação>_<AAAAMMDD>); null se não é card de programação.
+  function regraDoCard(cardId) {
+    const m = String(cardId || '').match(/^[a-z]{2}_prog_([^_]+)_/i);
+    return m ? m[1] : null;
+  }
+
+  // O post deste card ainda não saiu? (vale para apagar os posts futuros de uma programação excluída)
+  // Publicado ou saindo agora: já saiu, fica no histórico. Agendado: vale o horário da Zernio.
+  // Sem envio ou com erro: vale o dia e a hora do card.
+  function cardAindaNaoSaiu(card, pub, agoraMs) {
+    if (pub && (pub.status === 'ok' || pub.status === 'publishing')) return false;
+    if (pub && pub.status === 'sent') return Date.parse(pub.scheduledFor || '') > agoraMs;
+    return !!card && dataHoraMs(card.date, card.time) > agoraMs;
+  }
+
   // Opções, só o servidor usa (ele lê o banco inteiro; o navegador pode ainda não ter sincronizado):
   // cardFalta(cardId): data marcada em "gerados" cujo card não existe (não chegou ao banco) é recriada
   //   com a mesma opção do rodízio, sem avançar o contador.
@@ -210,7 +225,8 @@
   const api = {
     PREFIXO, iso, deslocar, diaSemana, pascoa, feriadosNacionais, ehFeriado,
     proximasDatas, escolherPelaOrdem, planejarRegra, dataHoraMs,
-    JANELA_REPETIDO_MS, AVISO_REPETIDO, assinaturaConteudo, recusaRepetido, tentarDeNovo, conteudoEmUso, cardDaEmpresa, comImagemSeHouver
+    JANELA_REPETIDO_MS, AVISO_REPETIDO, assinaturaConteudo, recusaRepetido, tentarDeNovo, conteudoEmUso, cardDaEmpresa, comImagemSeHouver,
+    regraDoCard, cardAindaNaoSaiu
   };
   raiz.Programacao = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

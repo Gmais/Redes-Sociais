@@ -178,4 +178,20 @@ const tresOpcoes = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
   assert.ok(!P.tentarDeNovo({ status: 'sent', reagendar: true }));
 }
 
+{
+  // Programação dona do card, e se o post ainda não saiu (apagar os futuros de uma programação excluída)
+  assert.strictEqual(P.regraDoCard('so_prog_rmws157sl9b0u_20261207'), 'rmws157sl9b0u');
+  assert.strictEqual(P.regraDoCard('ac_0912_1'), null, 'card comum não é de programação');
+  assert.strictEqual(P.regraDoCard(undefined), null);
+  const agora = Date.parse('2026-12-04T14:00:00Z'); // sexta, 11h em Brasília
+  const card = (date, time) => ({ date, time });
+  assert.ok(P.cardAindaNaoSaiu(card('2026-12-07', '10h00'), { status: 'sent', scheduledFor: '2026-12-07T13:00:00.000Z' }, agora), 'agendado para segunda');
+  assert.ok(!P.cardAindaNaoSaiu(card('2026-12-04', '10h00'), { status: 'ok', scheduledFor: '2026-12-04T13:00:00.000Z' }, agora), 'publicado hoje cedo fica no histórico');
+  assert.ok(!P.cardAindaNaoSaiu(card('2026-12-04', '10h00'), { status: 'sent', scheduledFor: '2026-12-04T13:00:00.000Z' }, agora), 'horário já passou: está saindo');
+  assert.ok(!P.cardAindaNaoSaiu(card('2026-12-08', '10h00'), { status: 'publishing' }, agora), 'enviando agora não é mexido');
+  assert.ok(P.cardAindaNaoSaiu(card('2026-12-08', '10h00'), undefined, agora), 'sem envio, dia futuro');
+  assert.ok(P.cardAindaNaoSaiu(card('2026-12-08', '10h00'), { status: 'error', errorMsg: 'x' }, agora), 'com erro, dia futuro');
+  assert.ok(!P.cardAindaNaoSaiu(card('2026-12-01', '10h00'), undefined, agora), 'dia que já passou fica');
+}
+
 console.log('programacao: ok');
