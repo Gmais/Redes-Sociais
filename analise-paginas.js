@@ -90,11 +90,20 @@ function pzBarraConta(emp, dados, conta) {
   return `<div class="pz-barra-conta">${seletor}<button type="button" class="pz-btn fantasma sm" onclick="pzSubir('contas')">⚙ Configurações</button></div>`;
 }
 
+// Publicar: o mesmo seletor, acima do conteúdo. Sem contas ou com erro na API, o conteúdo aparece sozinho.
+async function pzSeletorPublicar(emp, tok) {
+  const contas = await pzContas();
+  if (tok !== PZ.token || !contas.ok) return;
+  const el = document.getElementById('pz-publicar-conta');
+  if (el) el.innerHTML = pzBarraConta(emp, contas.dados, pzContaDaEmpresa(contas.dados, emp.id));
+}
+
 function pzEscolherConta(select) {
   const opcao = select.options[select.selectedIndex];
   const empresa = opcao.dataset.empresa;
   PZ.contaPor[empresa] = select.value;
   if (empresa === PZ.empresa) { pzRender(); return; }
+  PZ.sub[empresa] = pzSubAtual(); // a outra empresa abre na mesma aba (no Publicar, o Publicar dela)
   go(empresa, document.querySelector(`.tab[data-p="${empresa}"]`));
 }
 

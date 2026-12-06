@@ -289,8 +289,9 @@ function pzRender() {
   const emp = pzEmpresaAtual();
   const sub = pzSubAtual();
   if (sub === 'publicar') {
-    pzTela(`<div class="pz" style="--c:${emp.cor}">${pzHtmlBarra(emp)}<div class="pz-publicar-slot"></div></div>`);
+    pzTela(`<div class="pz" style="--c:${emp.cor}">${pzHtmlBarra(emp)}<div id="pz-publicar-conta"></div><div class="pz-publicar-slot"></div></div>`);
     pzMostrarConteudo(document.querySelector('#pa-' + PZ.empresa + ' .pz-publicar-slot'));
+    pzSeletorPublicar(emp, ++PZ.token);
     return;
   }
   pzTela(`<div class="pz" style="--c:${emp.cor}">

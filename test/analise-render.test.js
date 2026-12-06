@@ -210,6 +210,22 @@ const emp = PZ_EMPRESAS[0];
   assert.ok(pagina.includes('Alcance'), 'a página da visão geral chegou ao painel');
   assert.ok(pagina.includes('Configurações'), 'botão Configurações ao lado da conta');
 
+  // 4b) Publicar: o seletor de conta aparece acima do conteúdo, e trocar de empresa por ele fica no Publicar
+  PZ.sub = { academia: 'publicar' };
+  elementos['pz-publicar-conta'] = novoElemento('pz-publicar-conta');
+  run('pzRender')();
+  await espera(60);
+  assert.ok(elementos['pa-academia'].innerHTML.includes('pz-publicar-slot'), 'publicar: o conteúdo continua na tela');
+  const seletorPub = elementos['pz-publicar-conta'].innerHTML;
+  semLixo(seletorPub, 'seletor do publicar');
+  assert.ok(seletorPub.includes('Conta das análises') && seletorPub.includes('@planetacorpoclubmais'), 'publicar: seletor com as contas');
+  let foiPara = null;
+  contexto.go = (empresa) => { foiPara = empresa; };
+  run('pzEscolherConta')({ selectedIndex: 0, value: 'c9', options: [{ dataset: { empresa: 'sorveteria' } }] });
+  assert.strictEqual(foiPara, 'sorveteria', 'trocar para conta de outra empresa abre essa empresa');
+  assert.strictEqual(PZ.sub.sorveteria, 'publicar', 'a outra empresa abre no Publicar');
+  assert.strictEqual(PZ.contaPor.sorveteria, 'c9');
+
   // 5) Pedidos iguais em paralelo viram uma só busca
   PZ.cache = {};
   chamadasContas = 0;
