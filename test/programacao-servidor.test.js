@@ -459,6 +459,62 @@ const Programacao_AVISO = require('../programacao.js').AVISO_REPETIDO;
   assert.strictEqual(banco3.zernio.length, 0, 'card sem programação conhecida não vai à Zernio');
 }
 
+// 23. Imagem temporária da Zernio que já venceu (a opção nunca foi para o Storage permanente): o servidor
+//     troca pela imagem permanente de outra opção da mesma programação; sem alternativa, erro claro e nada
+//     vai à Zernio (antes ela aceitava e só falhava na hora de postar: "Some media files failed to upload").
+{
+  const MORTA = 'https://media.zernio.com/temp/1795357128923_aa_Baldone_2.png';
+  const PERM = 'https://ggphrgfgckpsspbsguhp.supabase.co/storage/v1/object/public/programacao/sorveteria/1_baldone1.jpg';
+  const CARD = 'so_prog_dom_20261122';
+  const dom = (variantes) => PROG(regra({ id: 'dom', nome: 'Domingo', empresa: 'sorveteria', dias: [0], hora: '10:00', formato: 'Story', variantes }));
+  const comRede = (banco, vivas = []) => {
+    const chamadas = [];
+    const f = async (url, opts = {}) => {
+      chamadas.push((opts.method || 'GET') + ' ' + url);
+      const resp = (status, body, tipo) => ({ ok: status < 300, status, json: async () => body || {}, arrayBuffer: async () => new ArrayBuffer(4), headers: { get: () => tipo || null } });
+      if (url.startsWith('https://media.zernio.com/temp/') && (opts.method || 'GET') === 'HEAD') return resp(vivas.includes(url) ? 200 : 404);
+      if (url === PERM) return resp(200, {}, 'image/jpeg');
+      if (url.endsWith('/media/presign')) return resp(200, { uploadUrl: 'https://up.exemplo/x', publicUrl: 'https://media.zernio.com/temp/copia.jpg' });
+      if (url === 'https://up.exemplo/x') return resp(200);
+      return banco.f(url, opts);
+    };
+    return { f, chamadas };
+  };
+
+  // Com alternativa permanente: troca a imagem e agenda
+  const b1 = criarBanco(dom([
+    { id: 'v2', titulo: 'Baldone 2', texto: '', imagem: MORTA, driveFileId: 'x' },
+    { id: 'v1', titulo: 'Baldone 1', texto: '', imagem: PERM }
+  ]));
+  const r1 = comRede(b1);
+  const res1 = await S.gerarEAgendar({ env: ENV, f: r1.f, agora: DOMINGO, pausa: 0 });
+  assert.strictEqual(res1.imagem_trocada, 1);
+  assert.strictEqual(res1.agendados, 1);
+  assert.strictEqual(b1.linhas.images[CARD].zernioUrl, PERM, 'o card passa a usar a imagem que funciona');
+  assert.strictEqual(b1.zernio[0].corpo.mediaItems[0].url, 'https://media.zernio.com/temp/copia.jpg');
+  assert.strictEqual(b1.linhas.published[CARD].status, 'sent');
+
+  // Imagem temporária ainda viva: segue como antes, sem troca
+  const b2 = criarBanco(dom([{ id: 'v2', titulo: 'Baldone 2', texto: '', imagem: MORTA }]));
+  const res2 = await S.gerarEAgendar({ env: ENV, f: comRede(b2, [MORTA]).f, agora: DOMINGO, pausa: 0 });
+  assert.strictEqual(res2.imagem_trocada, undefined);
+  assert.strictEqual(res2.agendados, 1);
+  assert.strictEqual(b2.zernio[0].corpo.mediaItems[0].url, MORTA);
+
+  // Sem alternativa: erro com o motivo, nada vai à Zernio
+  const b3 = criarBanco(dom([{ id: 'v2', titulo: 'Baldone 2', texto: '', imagem: MORTA }]));
+  const res3 = await S.gerarEAgendar({ env: ENV, f: comRede(b3).f, agora: DOMINGO, pausa: 0 });
+  assert.strictEqual(res3.imagem_vencida, 1);
+  assert.strictEqual(res3.agendados, 0);
+  assert.strictEqual(b3.zernio.length, 0);
+  assert.strictEqual(b3.linhas.published[CARD].status, 'error');
+  assert.ok(/venceu na Zernio/.test(b3.linhas.published[CARD].errorMsg));
+  // ...e a publicação manual (botão "Tentar de novo") também avisa com o motivo claro
+  const man = await S.agendarNaZernio({ empresa: 'sorveteria', card: { date: '2026-11-23', time: '10h00', format: 'Story' }, imagem: MORTA, env: ENV, f: comRede(b3).f, agora: DOMINGO });
+  assert.strictEqual(man.status, 'error');
+  assert.ok(/venceu na Zernio/.test(man.errorMsg));
+}
+
 console.log('programacao-servidor: ok');
 })().catch((e) => {
   console.error(e);
