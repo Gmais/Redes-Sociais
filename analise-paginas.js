@@ -1,37 +1,37 @@
 // Análise por empresa — telas das abas internas: Visão geral, Público, Publicações, Melhores horários,
-// Concorrentes, Relatórios, Inteligência e Contas. Cada tela desenha dentro de #pz-pagina.
+// Responder, Concorrentes, Relatórios, Inteligência e Configurações. Cada tela desenha dentro de #pz-pagina.
 // "tok" compara com PZ.token: se o usuário já trocou de aba, a resposta antiga é descartada.
 
-let pzSeq = 0;
-const pzUid = () => 'pz' + (++pzSeq);
 const fmtI = (v) => AnInsights.fmtInt(v);
 const fmtD = (v, c) => AnInsights.fmtDec(v, c);
 
-function pzCabecalho(titulo, texto, acoes = '') {
-  return `<div class="pz-ph"><div><h1>${pzEsc(titulo)}</h1>${texto ? `<p>${pzEsc(texto)}</p>` : ''}</div><div class="pz-ph-acoes">${acoes}</div></div>`;
+// Texto de apoio da tela e as ações dela (o título fica na linha do topo)
+function pzCabecalho(texto, acoes = '') {
+  return `<div class="pz-ph"><p>${pzEsc(texto)}</p><div class="pz-ph-acoes">${acoes}</div></div>`;
+}
+
+// Linha de tendência pequena, na cor da empresa
+function pzSpark(serie) {
+  const linha = AnInsights.caminhoLinha(serie, 240, 40, 2);
+  return linha ? `<svg class="pz-spark" viewBox="0 0 240 40" preserveAspectRatio="none" aria-hidden="true"><path d="${linha} L240 40 L0 40 Z" fill="var(--c-graf)" fill-opacity=".08"/><path d="${linha}" fill="none" stroke="var(--c-graf)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/></svg>` : '';
 }
 
 // Indicador com variação contra o período anterior e linha de tendência.
-function pzKpi(rotulo, valor, { delta = null, sufixo = '', serie = [], cor = '#6D4AFF', sub = '', s = 's3' } = {}) {
+function pzKpi(rotulo, valor, { delta = null, sufixo = '', serie = [], sub = '', s = 's3' } = {}) {
   const tom = delta == null ? '' : (delta > 0 ? 'alta' : (delta < 0 ? 'queda' : ''));
-  const seta = delta == null ? '' : (delta > 0 ? '▲ ' : (delta < 0 ? '▼ ' : ''));
-  const d = delta == null ? '<span class="pz-delta">sem comparação</span>' : `<span class="pz-delta ${tom}">${seta}${AnInsights.fmtSinal(delta)}%</span>`;
-  const linha = AnInsights.caminhoLinha(serie, 240, 44, 2);
-  const id = pzUid();
-  const spark = linha
-    ? `<svg class="pz-spark" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${cor}" stop-opacity=".22"/><stop offset="1" stop-color="${cor}" stop-opacity="0"/></linearGradient></defs><path d="${linha} L240 44 L0 44 Z" fill="url(#${id})"/><path d="${linha}" fill="none" stroke="${cor}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>`
-    : '';
-  return `<div class="pz-card ${s}"><div class="pz-kpi">
-    <div class="pz-kpi-topo"><span class="pz-kpi-lbl">${pzEsc(rotulo)}</span>${d}</div>
-    <div class="pz-kpi-val">${valor}${sufixo ? `<small>${pzEsc(sufixo)}</small>` : ''}</div>
-    ${sub ? `<div class="muted" style="font-size:12px">${sub}</div>` : ''}
-    ${spark}
+  const d = delta == null
+    ? (sub ? `<span class="pz-delta">${sub}</span>` : '<span class="pz-delta">sem comparação</span>')
+    : `<span class="pz-delta ${tom}" title="Contra o período anterior">${AnInsights.fmtSinal(delta)}%</span>`;
+  return `<div class="pz-card kpi ${s}"><div class="pz-kpi">
+    <span class="pz-kpi-lbl">${pzEsc(rotulo)}</span>
+    <div class="pz-kpi-topo"><div class="pz-kpi-val">${valor}${sufixo ? `<small>${pzEsc(sufixo)}</small>` : ''}</div>${d}</div>
+    ${pzSpark(serie)}
   </div></div>`;
 }
 
-// Barras horizontais, com a maior do grupo como referência.
-function pzRanking(itens, formatar = fmtI, sufixo = '') {
-  const max = Math.max(0, ...itens.map((i) => Number(i.valor) || 0)) || 1;
+// Barras horizontais. A barra cheia é o maior valor do grupo ou, quando informado, o valor "cheio" (100 nas porcentagens).
+function pzRanking(itens, formatar = fmtI, sufixo = '', cheio = 0) {
+  const max = cheio || Math.max(0, ...itens.map((i) => Number(i.valor) || 0)) || 1;
   return `<div class="pz-ranking">${itens.map((i) => {
     const pct = Math.max(0, Number(i.valor) || 0) / max * 100;
     return `<div class="pz-rank"><span class="pz-rank-rot">${pzEsc(i.rotulo)}</span><span class="pz-rank-val">${formatar(i.valor)}${sufixo}</span><div class="pz-rank-trilho"><div class="pz-rank-barra" style="width:${pct.toFixed(1)}%"></div></div></div>`;
@@ -40,42 +40,35 @@ function pzRanking(itens, formatar = fmtI, sufixo = '') {
 
 function pzPostCard(p, maxEng) {
   const tipo = p.tipoLabel || 'Publicação';
-  const capa = p.miniatura
-    ? `<img src="${pzEsc(p.miniatura)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`
-    : `<span class="pz-tipo-capa">${pzEsc(tipo)}</span>`;
   const m = (rot, v) => `<div><b>${v == null ? 'n/d' : fmtI(v)}</b><span>${rot}</span></div>`;
   const barra = maxEng && p.engajamento != null
     ? `<div class="pz-rank-trilho" title="Engajamento desta publicação"><div class="pz-rank-barra" style="width:${(Math.max(0, p.engajamento) / maxEng * 100).toFixed(1)}%"></div></div>`
     : '';
-  const link = /^https:\/\//.test(p.permalink || '') ? `<a class="pz-post-link" href="${pzEsc(p.permalink)}" target="_blank" rel="noopener noreferrer">Ver no Instagram ↗</a>` : '';
+  const link = /^https:\/\//.test(p.permalink || '') ? `<a class="pz-post-link" href="${pzEsc(p.permalink)}" target="_blank" rel="noopener noreferrer">Ver no Instagram</a>` : '';
   return `<article class="pz-post">
-    <div class="pz-post-capa">${capa}<span class="pz-pill roxo">${pzEsc(tipo)}</span></div>
+    <div class="pz-post-capa">${ic(p.tipo === 'reel' || p.tipo === 'video' ? 'video' : 'imagem')}${p.miniatura ? `<img src="${pzEsc(p.miniatura)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span class="pz-pill">${pzEsc(tipo)}</span></div>
     <div class="pz-post-corpo">
-      <div class="pz-post-data">@${pzEsc(p.conta || '')} · ${AnInsights.dataHora(p.publicadoEm)}</div>
+      <div class="pz-post-data">${AnInsights.dataHora(p.publicadoEm)}</div>
       <div class="pz-post-txt">${pzEsc(p.legenda || 'Sem legenda')}</div>
-      ${barra}
-      <div class="pz-post-m">${m('alcance', p.alcance)}${m('curtidas', p.curtidas)}${m('comentários', p.comentarios)}</div>
       ${link}
+      <div class="pz-post-m">${m('alcance', p.alcance)}${m('curtidas', p.curtidas)}${m('comentários', p.comentarios)}</div>
+      ${barra}
     </div>
   </article>`;
 }
 
-// Painel escuro com os destaques, gerados dos números.
-function pzHtmlDestaques(lista, titulo = 'Destaques do período', texto = 'Frases geradas dos números sincronizados. Nada é estimado.') {
-  const itens = lista.map((d) => `<div class="pz-destaque ${d.tom === 'alta' ? 'alta' : (d.tom === 'queda' ? 'queda' : '')}">
-      <span class="pz-tom"><i></i>${pzEsc(d.titulo)}</span>
-      <b>${pzEsc(d.texto)}</b>
-    </div>`).join('');
-  return `<div class="pz-card pz-hero s12">
-      <div class="pz-card-h"><div><h3>${pzEsc(titulo)}</h3><small>${pzEsc(texto)}</small></div></div>
-      <div class="pz-destaques">${itens}</div>
-    </div>`;
+// O que mudou no período, em frases geradas dos números sincronizados (nada é estimado).
+function pzHtmlDestaques(lista) {
+  const itens = lista.map((d) => `<li class="pz-destaque ${d.tom === 'alta' ? 'alta' : (d.tom === 'queda' ? 'queda' : '')}">${ic(d.tom === 'alta' ? 'sobe' : (d.tom === 'queda' ? 'desce' : 'grafico'))}
+      <div><span>${pzEsc(d.titulo)}</span><b>${pzEsc(d.texto)}</b></div></li>`).join('');
+  return `<section class="pz-card s12"><div class="pz-card-h"><div><h3>Resumo do período</h3></div></div><ul class="pz-destaques">${itens}</ul></section>`;
 }
 
-// Seletor de conta: lista as contas do Instagram de todas as empresas, agrupadas por empresa.
-// Escolher uma conta de outra empresa abre essa empresa (o menu do topo fica oculto nessas abas).
+// Seletor de conta: as contas do Instagram de todas as empresas, agrupadas por empresa.
+// Escolher uma conta de outra empresa abre essa empresa, na mesma seção.
 function pzBarraConta(emp, dados, conta) {
   const contas = (dados.accounts || []).filter((c) => c.platform === 'instagram' && c.empresa);
+  const minha = contas.some((c) => c.id === conta && c.empresa === emp.id);
   const grupos = PZ_EMPRESAS.map((e) => {
     const deEmpresa = contas.filter((c) => c.empresa === e.id);
     if (!deEmpresa.length) return '';
@@ -84,17 +77,16 @@ function pzBarraConta(emp, dados, conta) {
     return `<optgroup label="${pzEsc(e.nome)}">${opcoes}</optgroup>`;
   }).join('');
   const seletor = contas.length
-    ? `<label class="pz-rotulo">Conta das análises
-         <select class="pz-campo pequeno" aria-label="Conta das análises" onchange="pzEscolherConta(this)">${grupos}</select></label>`
+    ? `<select class="pz-campo" aria-label="Conta das análises" title="Conta das análises" onchange="pzEscolherConta(this)">${minha ? '' : `<option value="" selected disabled>${pzEsc(emp.nome)}: sem conta</option>`}${grupos}</select>`
     : '';
-  return `<div class="pz-barra-conta">${seletor}<button type="button" class="pz-btn fantasma sm" onclick="pzSubir('contas')">⚙ Configurações</button></div>`;
+  return `<div class="pz-barra-conta">${seletor}</div>`;
 }
 
-// Publicar: o mesmo seletor, acima do conteúdo. Sem contas ou com erro na API, o conteúdo aparece sozinho.
-async function pzSeletorPublicar(emp, tok) {
+// O mesmo seletor em todas as seções. Sem contas ou com erro na API, a tela aparece sem ele.
+async function pzSeletorConta(emp, tok) {
   const contas = await pzContas();
   if (tok !== PZ.token || !contas.ok) return;
-  const el = document.getElementById('pz-publicar-conta');
+  const el = document.getElementById('pz-conta');
   if (el) el.innerHTML = pzBarraConta(emp, contas.dados, pzContaDaEmpresa(contas.dados, emp.id));
 }
 
@@ -102,14 +94,8 @@ function pzEscolherConta(select) {
   const opcao = select.options[select.selectedIndex];
   const empresa = opcao.dataset.empresa;
   PZ.contaPor[empresa] = select.value;
-  if (empresa === PZ.empresa) { pzRender(); return; }
-  PZ.sub[empresa] = pzSubAtual(); // a outra empresa abre na mesma aba (no Publicar, o Publicar dela)
-  go(empresa, document.querySelector(`.tab[data-p="${empresa}"]`));
-}
-
-function pzTrocarContaEmpresa(id, conta) {
-  PZ.contaPor[id] = conta;
-  pzRender();
+  if (empresa === PZ.empresa) pzRender();
+  else go(empresa); // a outra empresa abre na mesma seção
 }
 
 // ── Roteamento da empresa ────────────────────────────────────────────────────
@@ -125,14 +111,15 @@ async function pzPaginaEmpresa(el, id, sub, tok) {
   const ig = pzIgDaEmpresa(dados, id);
   const precisaConta = ['visao', 'publico', 'publicacoes', 'horarios', 'relatorios', 'ia'].includes(sub);
   if (precisaConta && !ig.length) {
-    el.innerHTML = pzVazio('📸', `${emp.nome} ainda não tem conta do Instagram`,
-      'Em Configurações, escolha a empresa da conta do Instagram. Depois disso, esta aba mostra a análise da empresa.',
+    el.innerHTML = pzVazio('imagem', `${emp.nome} ainda não tem conta do Instagram`,
+      'Em Configurações, escolha a empresa da conta do Instagram. Depois disso, esta tela mostra os números dela.',
       '<button type="button" class="pz-btn primario" onclick="pzIr(\'contas\')">Ir para Configurações</button>');
     return;
   }
   if (sub === 'visao') return pzSecVisao(el, emp, dados, conta, tok);
   if (sub === 'publico') return pzSecPublico(el, emp, dados, conta, tok);
   if (sub === 'publicacoes') return pzSecPublicacoes(el, emp, dados, conta, tok);
+  if (sub === 'responder') return pzSecResponder(el);
   if (sub === 'horarios') return pzSecHorarios(el, emp, dados, conta, tok);
   if (sub === 'concorrentes') return pzSecConcorrentes(el, emp, dados, tok);
   if (sub === 'relatorios') return pzSecRelatorios(el, emp, dados, conta, tok);
@@ -148,12 +135,12 @@ async function pzSecVisao(el, emp, dados, conta, tok) {
   const d = m.dados;
   const lista = pubs.ok ? pubs.dados.publicacoes || [] : [];
   if (!(d.serie && d.serie.length)) {
-    el.innerHTML = pzBarraConta(emp, dados, conta) + pzVazio('⏳', 'Sem métricas neste período',
-      'Ainda não há dados sincronizados para esta conta no período. Sincronize em Configurações ou escolha outro período.',
+    el.innerHTML = pzVazio('grafico', 'Sem métricas neste período',
+      'Ainda não há dados sincronizados para esta conta no período. Escolha outro período ou sincronize em Configurações.',
       '<button type="button" class="pz-btn primario" onclick="pzIr(\'contas\')">Ir para Configurações</button>');
     return;
   }
-  el.innerHTML = pzBarraConta(emp, dados, conta) + pzHtmlVisao(d, lista);
+  el.innerHTML = pzHtmlVisao(d, lista);
   pzDesenharGraficos('visao', d, lista);
 }
 
@@ -171,32 +158,33 @@ function pzHtmlVisao(m, pubs) {
     .map(([k, v]) => ({ rotulo: `${AnInsights.ROTULO_TIPO[k] || k} (${v.quantidade})`, valor: v.engajamentoMedio }));
   const cardTipos = itensTipo.length
     ? pzRanking(itensTipo, (v) => fmtD(v), ' interações')
-    : pzVazio('🖼️', 'Sem publicações medidas', 'Quando as publicações do período forem sincronizadas, a média por formato aparece aqui.');
+    : pzVazio('imagem', 'Sem publicações medidas', 'A média por formato aparece quando as publicações do período forem sincronizadas.');
   const cardHorarios = horarios && horarios.suficiente
-    ? pzRanking(horarios.top.map((x) => ({ rotulo: `${x.dia} · ${String(x.hora).padStart(2, '0')}h`, valor: x.media })), (v) => fmtD(v), ' interações')
-    : pzVazio('🕒', 'Horários ainda sem base', `Precisa de pelo menos 10 publicações com medição. Hoje há ${horarios ? horarios.posts : 0}.`);
+    ? pzRanking(horarios.top.map((x) => ({ rotulo: `${x.dia}, ${String(x.hora).padStart(2, '0')}h`, valor: x.media })), (v) => fmtD(v), ' interações')
+    : pzVazio('relogio', 'Horários ainda sem base', `Precisa de pelo menos 10 publicações com medição. Hoje há ${horarios ? horarios.posts : 0}.`);
   const top = pubs.length
-    ? `<div class="pz-card s12"><div class="pz-card-h"><div><h3>Publicações que mais engajaram</h3><small>Entre as publicações sincronizadas do período</small></div>
-        <button type="button" class="pz-btn fantasma sm" onclick="pzSubir('publicacoes')">Ver todas</button></div>
-        <div class="pz-posts">${AnInsights.topPublicacoes(pubs, 3).map((p) => pzPostCard(p, Math.max(...pubs.map((x) => x.engajamento || 0), 1))).join('')}</div></div>`
+    ? `<section class="pz-card s12"><div class="pz-card-h"><div><h3>Publicações que mais engajaram</h3></div>
+        <button type="button" class="pz-btn sm" onclick="pzSubir('publicacoes')">Ver todas</button></div>
+        <div class="pz-posts">${AnInsights.topPublicacoes(pubs, 4).map((p) => pzPostCard(p, Math.max(...pubs.map((x) => x.engajamento || 0), 1))).join('')}</div></section>`
     : '';
+  const saldo = m.saldoSeguidores == null ? 'saldo indisponível' : `${AnInsights.fmtSinal(m.saldoSeguidores, 0)} no período`;
   return `<div class="pz-grid">
+    ${pzKpi('Alcance', fmtI(t.alcance), { delta: AnInsights.variacao(t.alcance, a.alcance), serie: por('alcance') })}
+    ${pzKpi('Visualizações', fmtI(t.visualizacoes), { delta: AnInsights.variacao(t.visualizacoes, a.visualizacoes), serie: por('visualizacoes') })}
+    ${pzKpi('Engajamento', fmtI(t.engajamento), { delta: AnInsights.variacao(t.engajamento, a.engajamento), serie: por('engajamento') })}
+    ${pzKpi('Seguidores', m.seguidoresFim == null ? 'n/d' : fmtI(m.seguidoresFim), { sub: saldo, serie: por('seguidores') })}
     ${pzHtmlDestaques(destaques)}
-    ${pzKpi('Alcance', fmtI(t.alcance), { delta: AnInsights.variacao(t.alcance, a.alcance), serie: por('alcance'), cor: '#6D4AFF' })}
-    ${pzKpi('Visualizações', fmtI(t.visualizacoes), { delta: AnInsights.variacao(t.visualizacoes, a.visualizacoes), serie: por('visualizacoes'), cor: '#0EA5E9' })}
-    ${pzKpi('Engajamento', fmtI(t.engajamento), { delta: AnInsights.variacao(t.engajamento, a.engajamento), serie: por('engajamento'), cor: '#FF5FA2' })}
-    ${pzKpi('Seguidores', m.seguidoresFim == null ? 'n/d' : fmtI(m.seguidoresFim), { sub: m.saldoSeguidores == null ? 'saldo indisponível' : `saldo ${AnInsights.fmtSinal(m.saldoSeguidores, 0)} no período`, serie: por('seguidores'), cor: '#12B76A' })}
-    <div class="pz-card s8">
-      <div class="pz-card-h"><div><h3>Evolução</h3><small>${AnInsights.diaCurto(m.ini)} a ${AnInsights.diaCurto(m.fim)} · ${m.dias || 0} dias</small></div>
+    <section class="pz-card s8">
+      <div class="pz-card-h"><div><h3>Evolução</h3><small>${AnInsights.diaCurto(m.ini)} a ${AnInsights.diaCurto(m.fim)}</small></div>
         <div class="pz-seg" role="group" aria-label="Métrica do gráfico">${seg}</div></div>
       <div class="pz-chart alto"><canvas id="pz-ch-evo" role="img" aria-label="Evolução da métrica escolhida no período"></canvas></div>
-    </div>
-    <div class="pz-card s4">
-      <div class="pz-card-h"><div><h3>Seguidores</h3><small>Total das contas, dia a dia</small></div></div>
+    </section>
+    <section class="pz-card s4">
+      <div class="pz-card-h"><div><h3>Seguidores</h3><small>Total da conta, dia a dia</small></div></div>
       <div class="pz-chart alto"><canvas id="pz-ch-seg" role="img" aria-label="Seguidores ao longo do período"></canvas></div>
-    </div>
-    <div class="pz-card s5"><div class="pz-card-h"><div><h3>Formatos que rendem</h3><small>Média de interações por publicação</small></div></div>${cardTipos}</div>
-    <div class="pz-card s7"><div class="pz-card-h"><div><h3>Melhores horários</h3><small>Horário de Brasília, com base nas suas publicações</small></div></div>${cardHorarios}</div>
+    </section>
+    <section class="pz-card s6"><div class="pz-card-h"><div><h3>Formatos que rendem</h3><small>Média de interações por publicação</small></div></div>${cardTipos}</section>
+    <section class="pz-card s6"><div class="pz-card-h"><div><h3>Melhores horários</h3><small>Média de interações, horário de Brasília</small></div></div>${cardHorarios}</section>
     ${top}
   </div>`;
 }
@@ -211,34 +199,48 @@ async function pzSecPublico(el, emp, dados, conta, tok) {
   const m = await pzMetricas(conta);
   if (tok !== PZ.token) return;
   if (!m.ok) { el.innerHTML = pzAviso('erro', 'Não foi possível carregar', m.erro); return; }
-  const d = m.dados;
-  const p = d.publico;
-  const cabeca = pzBarraConta(emp, dados, conta);
-  if (!p) { el.innerHTML = cabeca + pzVazio('👥', 'Público ainda não disponível', 'A Meta só informa a composição dos seguidores quando a conta tem 100 seguidores ou mais.'); return; }
-  el.innerHTML = cabeca + `<div class="pz-grid">
-    <div class="pz-card s6"><div class="pz-card-h"><div><h3>Faixa etária</h3><small>% dos seguidores · atualizado em ${AnInsights.diaCurto(p.snapshot)}</small></div></div>
-      ${p.idade && p.idade.length ? pzRanking(p.idade.map((x) => ({ rotulo: x.rotulo, valor: x.pct })), (v) => fmtD(v), '%') : '<span class="muted">Sem dado</span>'}</div>
-    <div class="pz-card s6"><div class="pz-card-h"><div><h3>Gênero</h3><small>% dos seguidores</small></div></div>
-      ${p.genero && p.genero.length ? '<div class="pz-chart baixo"><canvas id="pz-ch-gen" role="img" aria-label="Seguidores por gênero"></canvas></div>' : '<span class="muted">Sem dado</span>'}</div>
-    <div class="pz-card s6"><div class="pz-card-h"><div><h3>Cidades</h3><small>As mais frequentes</small></div></div>
-      ${p.cidades && p.cidades.length ? pzRanking(p.cidades.map((x) => ({ rotulo: x.rotulo, valor: x.pct })), (v) => fmtD(v), '%') : '<span class="muted">Sem dado</span>'}</div>
-    <div class="pz-card s6"><div class="pz-card-h"><div><h3>Países</h3><small>Os mais frequentes</small></div></div>
-      ${p.paises && p.paises.length ? pzRanking(p.paises.map((x) => ({ rotulo: x.rotulo, valor: x.pct })), (v) => fmtD(v), '%') : '<span class="muted">Sem dado</span>'}</div>
-  </div>`;
-  pzDesenharGraficos('publico', d, []);
+  const p = m.dados.publico;
+  if (!p) { el.innerHTML = pzVazio('pessoas', 'Público ainda não disponível', 'A Meta só informa quem são os seguidores quando a conta tem 100 seguidores ou mais.'); return; }
+  const cartao = (titulo, itens) => `<section class="pz-card s6"><div class="pz-card-h"><div><h3>${titulo}</h3></div></div>
+      ${itens && itens.length ? pzRanking(itens.map((x) => ({ rotulo: x.rotulo, valor: x.pct })), (v) => fmtD(v), '%', 100) : '<span class="muted">Sem dado</span>'}</section>`;
+  el.innerHTML = pzCabecalho(`Porcentagem dos seguidores, atualizada em ${AnInsights.diaCurto(p.snapshot)}.`)
+    + `<div class="pz-grid">${cartao('Faixa etária', p.idade)}${cartao('Gênero', p.genero)}${cartao('Cidades', p.cidades)}${cartao('Países', p.paises)}</div>`;
+}
+
+// Responder: a fila de comentários e de mensagens diretas das contas conectadas.
+function pzSecResponder(el) {
+  el.innerHTML = `<div class="pz-grid">${pzBoxRespostas()}${pzBoxDM()}</div>`;
 }
 
 // ── Publicações ──────────────────────────────────────────────────────────────
-// Comentários recebidos nos seus posts: a fila para responder (Fase 2).
-// Ler e aprovar funciona já. Enviar só aparece com o envio ligado, depois da liberação da Meta.
 function pzBoxRespostas() {
   if (!pzPode('viewer')) return '';
   setTimeout(pzRespostasCarregar, 0);
-  return `<div class="pz-card s12" style="margin-bottom:16px">
-    <div class="pz-card-h"><div><h3>Comentários para responder</h3><small>Os comentários dos seus posts mais recentes. Você revisa cada resposta antes de sair.</small></div>
-      ${pzPode('editor') ? '<button type="button" class="pz-btn primario sm" onclick="pzRespostasSincronizar()">Buscar comentários</button>' : ''}</div>
+  return `<section class="pz-card s6">
+    <div class="pz-card-h"><div><h3>Comentários</h3><small>Dos posts mais recentes. Você revisa cada resposta antes de sair.</small></div>
+      ${pzPode('editor') ? '<button type="button" class="pz-btn sm" onclick="pzRespostasSincronizar()">Buscar comentários</button>' : ''}</div>
     <div id="pz-resp-lista"><div class="pz-skel" style="min-height:60px"></div></div>
-  </div>`;
+  </section>`;
+}
+
+// Um comentário ou mensagem com o rascunho da resposta (tipo: 'resp' ou 'dm')
+function pzConversaHTML(l, tipo, envioLigado) {
+  const id = pzEsc(l.id);
+  const dm = tipo === 'dm';
+  const acao = (dm ? 'pzDMAcao' : 'pzRespostaAcao');
+  const prazo = dm ? `<p class="muted">Responda até ${pzEsc(AnInsights.dataHora(new Date(Date.parse(l.recebida_em) + 24 * 3600 * 1000).toISOString()))}</p>` : '';
+  return `<div class="pz-conversa">
+      <div class="pz-conversa-topo"><b>@${pzEsc((dm ? l.remetente_nome : l.comment_usuario) || 'alguém')}</b><span class="pz-pill">${pzEsc(l.categoria)}</span></div>
+      <p>${pzEsc(dm ? l.mensagem_texto : l.comment_texto)}</p>${prazo}
+      <textarea class="pz-campo" rows="2" aria-label="Resposta" id="pz-${tipo}-${id}">${pzEsc(l.rascunho || '')}</textarea>
+      <div class="pz-chips" style="margin-top:8px">
+        ${l.status === 'pendente' ? `<button type="button" class="pz-btn primario sm" onclick="${acao}('${id}','aprovar')">Aprovar</button>` : ''}
+        ${envioLigado ? `<button type="button" class="pz-btn escuro sm" onclick="${acao}('${id}','enviar')">Enviar</button>` : ''}
+        <button type="button" class="pz-btn sm" onclick="${acao}('${id}','editar')">Salvar texto</button>
+        <button type="button" class="pz-btn sm" onclick="${acao}('${id}','descartar')">Descartar</button>
+      </div>
+      ${l.erro ? pzAviso('erro', 'Erro', l.erro) : ''}
+    </div>`;
 }
 
 async function pzRespostasCarregar() {
@@ -252,23 +254,9 @@ async function pzRespostasCarregar() {
 
 function pzHtmlRespostas(d) {
   const linhas = d.linhas || [];
-  const aviso = d.envioLigado ? '' : pzAviso('info', 'Envio desligado', 'As respostas podem ser escritas e aprovadas aqui. Elas só saem depois que a Meta liberar a permissão de comentários.');
-  if (!linhas.length) return aviso + pzVazio('💬', 'Nenhum comentário para responder', 'Clique em Buscar comentários para ler os posts mais recentes.');
-  return aviso + linhas.map((l) => {
-    const id = pzEsc(l.id);
-    return `<div class="pz-post" style="padding:14px;margin-top:10px">
-      <div class="pz-form" style="align-items:center;justify-content:space-between"><b>@${pzEsc(l.comment_usuario || 'alguém')}</b><span class="pz-pill">${pzEsc(l.categoria)}</span></div>
-      <p style="margin:8px 0">${pzEsc(l.comment_texto)}</p>
-      <textarea class="pz-campo" rows="2" style="width:100%" id="pz-resp-${id}">${pzEsc(l.rascunho || '')}</textarea>
-      <div class="pz-form" style="margin-top:8px">
-        <button type="button" class="pz-btn fantasma sm" onclick="pzRespostaAcao('${id}','editar')">Salvar texto</button>
-        ${l.status === 'pendente' ? `<button type="button" class="pz-btn primario sm" onclick="pzRespostaAcao('${id}','aprovar')">Aprovar</button>` : ''}
-        <button type="button" class="pz-btn fantasma sm" onclick="pzRespostaAcao('${id}','descartar')">Descartar</button>
-        ${d.envioLigado ? `<button type="button" class="pz-btn escuro sm" onclick="pzRespostaAcao('${id}','enviar')">Enviar</button>` : ''}
-      </div>
-      ${l.erro ? pzAviso('erro', 'Erro', l.erro) : ''}
-    </div>`;
-  }).join('');
+  const aviso = d.envioLigado ? '' : pzAviso('info', 'O envio ainda está desligado', 'Dá para escrever e aprovar respostas. Elas só saem depois que a Meta liberar a permissão de comentários.');
+  if (!linhas.length) return aviso + pzVazio('mensagem', 'Nenhum comentário para responder', 'Clique em Buscar comentários para ler os posts mais recentes.');
+  return aviso + linhas.map((l) => pzConversaHTML(l, 'resp', d.envioLigado)).join('');
 }
 
 async function pzRespostasSincronizar() {
@@ -297,22 +285,21 @@ async function pzRespostaAcao(id, acao) {
 async function pzSecPublicacoes(el, emp, dados, conta, tok) {
   const res = await pzPublicacoes(conta, PZ.filtroPub.tipo, PZ.filtroPub.ordem);
   if (tok !== PZ.token) return;
-  const tipos = [['', 'Todos'], ['post', 'Posts'], ['reel', 'Reels'], ['story', 'Stories'], ['carousel', 'Carrosséis'], ['video', 'Vídeos']];
-  const ordens = [['data', 'Mais recentes'], ['alcance', 'Maior alcance'], ['visualizacoes', 'Mais visualizados'], ['engajamento', 'Maior engajamento']];
-  const chips = tipos.map(([v, t]) => `<button type="button" class="pz-chipbtn ${PZ.filtroPub.tipo === v ? 'on' : ''}" onclick="pzFiltroPub('tipo','${v}')">${t}</button>`).join('');
-  const ordem = `<label class="pz-rotulo" style="flex-direction:row;align-items:center;gap:8px">Ordenar
-      <select class="pz-campo pequeno" onchange="pzFiltroPub('ordem', this.value)">${ordens.map(([v, t]) => `<option value="${v}"${PZ.filtroPub.ordem === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
-  const barra = `<div class="pz-card s12" style="padding:14px 16px;margin-bottom:16px"><div class="pz-form" style="align-items:center;justify-content:space-between"><div class="pz-chips">${chips}</div>${ordem}</div></div>`;
-  const cabeca = pzBarraConta(emp, dados, conta) + pzBoxRespostas() + pzBoxDM();
-  if (!res.ok) { el.innerHTML = cabeca + barra + pzAviso('erro', 'Não foi possível carregar as publicações', res.erro); return; }
+  const tipos = [['', 'Todas'], ['post', 'Posts'], ['reel', 'Reels'], ['story', 'Stories'], ['carousel', 'Carrosséis'], ['video', 'Vídeos']];
+  const ordens = [['data', 'Mais recentes'], ['alcance', 'Maior alcance'], ['visualizacoes', 'Mais visualizadas'], ['engajamento', 'Maior engajamento']];
+  const chips = tipos.map(([v, t]) => `<button type="button" class="pz-chipbtn${PZ.filtroPub.tipo === v ? ' on' : ''}" aria-pressed="${PZ.filtroPub.tipo === v}" onclick="pzFiltroPub('tipo','${v}')">${t}</button>`).join('');
+  const barra = `<div class="pz-ph"><div class="pz-chips">${chips}</div>
+      <select class="pz-campo" aria-label="Ordenar por" onchange="pzFiltroPub('ordem', this.value)">${ordens.map(([v, t]) => `<option value="${v}"${PZ.filtroPub.ordem === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`;
+  if (!res.ok) { el.innerHTML = barra + pzAviso('erro', 'Não foi possível carregar as publicações', res.erro); return; }
   const lista = res.dados.publicacoes || [];
   PZ.listaPub = lista;
   const concR = await pzConcorrentes();
   if (tok !== PZ.token) return;
-  if (!lista.length) { el.innerHTML = cabeca + barra + pzVazio('🖼️', 'Nenhuma publicação com estes filtros', 'Troque o tipo ou sincronize as contas em Configurações.'); return; }
+  if (!lista.length) { el.innerHTML = barra + pzVazio('imagem', 'Nenhuma publicação com estes filtros', 'Troque o tipo ou sincronize as contas em Configurações.'); return; }
   const max = Math.max(...lista.map((p) => p.engajamento || 0), 1);
-  el.innerHTML = cabeca + barra + pzHtmlViral(lista, concR, emp) + pzBoxAuditoria() + `<div class="pz-posts">${lista.slice(0, 60).map((p) => pzPostCard(p, max)).join('')}</div>
-    <div class="muted" style="font-size:12px;margin-top:14px">Até 60 publicações mais recentes. A ordenação vale para estas publicações.</div>`;
+  el.innerHTML = barra + `<div class="pz-grid" style="margin-bottom:16px;align-items:start">${pzHtmlViral(lista, concR, emp)}${pzBoxAuditoria()}</div>
+    <div class="pz-posts">${lista.slice(0, 60).map((p) => pzPostCard(p, max)).join('')}</div>
+    ${lista.length > 60 ? '<p class="muted" style="margin-top:14px">Mostrando as 60 primeiras.</p>' : ''}`;
 }
 
 // ig-viral: o que se destacou contra a sua própria mediana, e a média de Reels contra os concorrentes.
@@ -324,28 +311,29 @@ function pzHtmlViral(lista, concR, emp) {
     ? (concR.dados.concorrentes || []).filter((c) => c.empresa === emp.id && c.ultimo && c.ultimo.visualizacoesReelsMedia != null)
     : [];
   const mediaConc = comDado.length ? Math.round(comDado.reduce((s, c) => s + c.ultimo.visualizacoesReelsMedia, 0) / comDado.length) : null;
-  const comparacao = `<div class="pz-form" style="gap:22px;margin-bottom:10px">
-      <div><b>${mediaSeus == null ? 'n/d' : fmtI(mediaSeus)}</b> <span class="muted">média de visualizações dos seus Reels (${seus.length})</span></div>
-      <div><b>${mediaConc == null ? 'n/d' : fmtI(mediaConc)}</b> <span class="muted">média dos Reels dos concorrentes com dado (${comDado.length})</span></div>
+  const comparacao = `<div class="pz-num" style="margin-bottom:14px">
+      <div><b>${mediaSeus == null ? 'n/d' : fmtI(mediaSeus)}</b><span>visualizações por Reel seu (${seus.length})</span></div>
+      <div><b>${mediaConc == null ? 'n/d' : fmtI(mediaConc)}</b><span>por Reel dos concorrentes (${comDado.length})</span></div>
     </div>`;
   let corpo;
-  if (!d.suficiente) corpo = pzAviso('info', 'Poucas publicações medidas', 'Preciso de pelo menos 4 publicações com visualizações para comparar com a sua mediana.');
-  else if (!d.itens.length) corpo = `<div class="muted" style="font-size:13px">Nenhuma publicação passou de 1,5 vez a sua mediana de ${fmtI(d.mediana)} visualizações.</div>`;
-  else corpo = `<ol style="margin:0;padding-left:18px;display:grid;gap:8px">${d.itens.map((p) => `<li style="font-size:13px">${pzEsc(p.tipoLabel)} · ${AnInsights.dataHora(p.publicadoEm)} · <b>${fmtI(p.valor)}</b> visualizações, ${p.vezesMediana}× a mediana${p.formula ? ` · fórmula: <b>${pzEsc(p.formula)}</b>` : ''}${p.permalink ? ` · <a href="${pzEsc(p.permalink)}" target="_blank" rel="noopener">abrir</a>` : ''}</li>`).join('')}</ol>`;
-  return `<div class="pz-card s12" style="margin-bottom:16px">
-    <div class="pz-card-h"><div><h3>O que se destacou</h3><small>Publicações acima de 1,5 vez a sua mediana de visualizações. Nada é estimado. A fórmula de gancho vem da primeira linha da legenda, só em Reels.${d.suficiente ? ` Mediana: ${fmtI(d.mediana)}.` : ''}</small></div></div>
-    ${comparacao}${corpo}<div style="margin-top:12px"><button type="button" class="pz-btn fantasma sm" onclick="pzSwipeFileCsv()">Baixar swipe file (CSV)</button></div>
-  </div>`;
+  if (!d.suficiente) corpo = pzAviso('info', 'Poucas publicações medidas', 'São necessárias pelo menos 4 publicações com visualizações para comparar.');
+  else if (!d.itens.length) corpo = `<p class="muted">Nenhuma publicação passou de 1,5 vez a sua mediana de ${fmtI(d.mediana)} visualizações.</p>`;
+  else corpo = `<ol class="pz-ia-lista">${d.itens.map((p) => `<li>${pzEsc(p.tipoLabel)} de ${AnInsights.dataHora(p.publicadoEm)}: <b>${fmtI(p.valor)}</b> visualizações, ${fmtD(p.vezesMediana)} vezes a mediana${p.formula ? `. Gancho: ${pzEsc(p.formula)}` : ''}${p.permalink ? `. <a href="${pzEsc(p.permalink)}" target="_blank" rel="noopener">Abrir</a>` : ''}</li>`).join('')}</ol>`;
+  return `<section class="pz-card s7">
+    <div class="pz-card-h"><div><h3>O que se destacou</h3><small>Acima de 1,5 vez a sua mediana de visualizações${d.suficiente ? ` (${fmtI(d.mediana)})` : ''}</small></div>
+      <button type="button" class="pz-btn sm" title="Lista de todas as publicações medidas, com o tipo de gancho" onclick="pzSwipeFileCsv()">Baixar CSV</button></div>
+    ${comparacao}${corpo}
+  </section>`;
 }
 
 // ig-audit: post-mortem das publicações carregadas, com a IA (só lê os números sincronizados).
 function pzBoxAuditoria() {
   if (!pzPode('editor')) return '';
-  return `<div class="pz-card s12" style="margin-bottom:16px">
-    <div class="pz-card-h"><div><h3>Análise com IA</h3><small>Diz o que funcionou, o que parar de fazer e o que testar, usando só os números das publicações acima.</small></div>
-      <button type="button" class="pz-btn primario sm" onclick="pzAuditoriaIA()">Analisar com IA</button></div>
+  return `<section class="pz-card s5">
+    <div class="pz-card-h"><div><h3>Análise com IA</h3><small>O que funcionou, o que parar e o que testar, só com os números destas publicações.</small></div></div>
+    <button type="button" class="pz-btn primario" onclick="pzAuditoriaIA()">${ic('ia')}Analisar publicações</button>
     <div id="pz-aud-saida"></div>
-  </div>`;
+  </section>`;
 }
 
 async function pzAuditoriaIA() {
@@ -356,37 +344,36 @@ async function pzAuditoriaIA() {
   saida.innerHTML = '<div class="pz-skel" style="min-height:70px"></div>';
   const r = await pzApi('escrita', { corpo: { tipo: 'auditoria', pedido: `Publicações (mais recentes primeiro):\n${linhas.join('\n')}` } });
   if (!r.ok) { saida.innerHTML = pzAviso('erro', 'Não foi possível analisar', r.erro); return; }
-  saida.innerHTML = `<div style="white-space:pre-line;font-size:14px;line-height:1.55;margin-top:12px">${pzEsc(r.dados.texto)}</div>`
+  saida.innerHTML = `<div style="white-space:pre-line;margin-top:14px">${pzEsc(r.dados.texto)}</div>`
     + (r.dados.notas || []).map((n) => pzAviso('info', 'Atenção', n)).join('');
 }
 
 // ig-profile: auditoria do perfil com o que a API mostra. Itens que a API não mostra ficam fora da nota.
 function pzBoxPerfil(contaId) {
   if (!contaId || !pzPode('viewer')) return '';
-  return `<div class="pz-card s12" style="margin-bottom:16px">
-    <div class="pz-card-h"><div><h3>Perfil do Instagram</h3><small>Nota com o que a API mostra: nome, bio, link, usuário e atividade. Destaques, posts fixados e capas não aparecem na API, então não entram na nota.</small></div>
-      <button type="button" class="pz-btn primario sm" onclick="pzPerfilAuditar('${pzEsc(contaId)}')">Auditar perfil</button></div>
+  return `<section class="pz-card s12">
+    <div class="pz-card-h"><div><h3>Nota do perfil</h3><small>Avalia nome, bio, link, usuário e atividade. Destaques, posts fixados e capas não aparecem na API e ficam fora da nota.</small></div>
+      <button type="button" class="pz-btn" onclick="pzPerfilAuditar('${pzEsc(contaId)}')">Avaliar perfil</button></div>
     <div id="pz-perfil-saida"></div>
-  </div>`;
+  </section>`;
 }
 
 async function pzPerfilAuditar(contaId) {
   const saida = document.getElementById('pz-perfil-saida');
   saida.innerHTML = '<div class="pz-skel" style="min-height:90px"></div>';
   const r = await pzApi('perfil', { query: { conta: contaId } });
-  if (!r.ok) { saida.innerHTML = pzAviso('erro', 'Não foi possível auditar o perfil', r.erro); return; }
+  if (!r.ok) { saida.innerHTML = pzAviso('erro', 'Não foi possível avaliar o perfil', r.erro); return; }
   const d = r.dados;
   PZ.perfilAtual = d;
   PZ.perfilConta = contaId;
-  const itens = d.itens.map((i) => `<li style="margin:6px 0"><b>${pzEsc(i.titulo)}</b>: <span class="pz-pill ${i.status === 'ok' ? 'ok' : i.status === 'parcial' ? 'warn' : 'bad'}">${i.pontos}/${i.max}</span>${i.dica ? ` <span class="muted">${pzEsc(i.dica)}</span>` : ''}</li>`).join('');
-  const naoVer = d.naoVerificados.map((i) => i.titulo).join(', ');
-  saida.innerHTML = `<div style="display:flex;gap:14px;align-items:baseline;margin-top:12px"><b style="font-size:34px">${d.nota}</b><span class="muted">de 100, nos itens que a API mostra</span></div>
-    <ul style="margin:10px 0 0;padding-left:18px">${itens}</ul>
-    <div class="muted" style="font-size:12px;margin-top:10px">Não verificado pela API (fora da nota): ${pzEsc(naoVer)}.</div>
-    <div class="pz-form" style="margin-top:14px;flex-direction:column;align-items:stretch">
-      <label class="pz-rotulo">Quer acrescentar algo? (opcional)
-        <textarea class="pz-campo" id="pz-perfil-oferta" rows="3" maxlength="600" placeholder="Ex.: aulas experimentais grátis esta semana"></textarea></label>
-      <button type="button" class="pz-btn fantasma sm" style="align-self:flex-start" onclick="pzPerfilBio()">Sugerir bio com IA</button>
+  const itens = d.itens.map((i) => `<div class="pz-item"><div class="pz-item-txt"><b>${pzEsc(i.titulo)}</b>${i.dica ? `<small>${pzEsc(i.dica)}</small>` : ''}</div><span class="pz-pill ${i.status === 'ok' ? 'ok' : i.status === 'parcial' ? 'warn' : 'bad'}">${i.pontos} de ${i.max}</span></div>`).join('');
+  saida.innerHTML = `<div class="pz-nota"><b>${d.nota}</b><span class="muted">de 100</span></div>
+    <div class="pz-lista" style="margin:12px 0">${itens}</div>
+    <p class="muted">Fora da nota: ${pzEsc(d.naoVerificados.map((i) => i.titulo).join(', '))}.</p>
+    <div class="pz-form" style="margin-top:16px">
+      <label class="pz-rotulo" style="flex:1 1 100%">Quer acrescentar algo à bio? (opcional)
+        <textarea class="pz-campo" id="pz-perfil-oferta" rows="2" maxlength="600" placeholder="Ex.: aulas experimentais grátis esta semana"></textarea></label>
+      <button type="button" class="pz-btn primario" onclick="pzPerfilBio()">${ic('ia')}Sugerir bio com IA</button>
     </div>
     <div id="pz-perfil-bio"></div>`;
 }
@@ -416,10 +403,10 @@ async function pzPerfilBio() {
   const r = await pzApi('escrita', { corpo: { tipo: 'bio', pedido } });
   if (!r.ok) { alvo.innerHTML = pzAviso('erro', 'Não foi possível sugerir a bio', r.erro); return; }
   const texto = r.dados.texto || '';
-  alvo.innerHTML = '<div class="pz-card" style="margin-top:12px"><b>Sugestão de bio</b>'
+  alvo.innerHTML = '<div class="tbox" style="margin-top:14px;white-space:normal"><b>Sugestão de bio</b>'
     + '<div id="pz-bio-texto" style="white-space:pre-line;margin-top:6px">' + pzEsc(texto) + '</div>'
-    + '<div class="muted" style="font-size:12px;margin-top:6px">' + [...texto].length + ' caracteres. Confira e copie para o Instagram.</div>'
-    + '<button type="button" class="pz-btn fantasma sm" style="margin-top:8px" onclick="pzCopiarBio()">Copiar</button>'
+    + '<div class="muted" style="margin-top:6px">' + [...texto].length + ' caracteres. Confira e copie para o Instagram.</div>'
+    + '<button type="button" class="pz-btn sm" style="margin-top:8px" onclick="pzCopiarBio()">Copiar</button>'
     + (r.dados.notas || []).map((n) => pzAviso('info', 'Confira', n)).join('')
     + '</div>';
   alvo.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -427,18 +414,18 @@ async function pzPerfilBio() {
 
 function pzCopiarBio() {
   const el = document.getElementById('pz-bio-texto');
-  if (el && navigator.clipboard) navigator.clipboard.writeText(el.textContent);
+  if (el && navigator.clipboard) navigator.clipboard.writeText(el.textContent).then(() => pzToast('Bio copiada.'));
 }
 
 // Mensagens diretas (Fase 2): só quem escreveu nas últimas 24 horas. Enviar depende da liberação da Meta.
 function pzBoxDM() {
   if (!pzPode('viewer')) return '';
   setTimeout(pzDMCarregar, 0);
-  return `<div class="pz-card s12" style="margin-bottom:16px">
-    <div class="pz-card-h"><div><h3>Mensagens diretas para responder</h3><small>Só quem escreveu nas últimas 24 horas. Nada de prospecção: a resposta sempre parte de uma mensagem recebida.</small></div>
-      ${pzPode('editor') ? '<button type="button" class="pz-btn primario sm" onclick="pzDMSincronizar()">Buscar mensagens</button>' : ''}</div>
+  return `<section class="pz-card s6">
+    <div class="pz-card-h"><div><h3>Mensagens diretas</h3><small>Só de quem escreveu nas últimas 24 horas.</small></div>
+      ${pzPode('editor') ? '<button type="button" class="pz-btn sm" onclick="pzDMSincronizar()">Buscar mensagens</button>' : ''}</div>
     <div id="pz-dm-lista"><div class="pz-skel" style="min-height:60px"></div></div>
-  </div>`;
+  </section>`;
 }
 
 async function pzDMCarregar() {
@@ -452,25 +439,9 @@ async function pzDMCarregar() {
 
 function pzHtmlDM(d) {
   const linhas = d.linhas || [];
-  const aviso = d.envioLigado ? '' : pzAviso('info', 'Envio desligado', 'As respostas podem ser escritas e aprovadas aqui. Elas só saem depois que a Meta liberar a permissão de mensagens.');
-  if (!linhas.length) return aviso + pzVazio('✉️', 'Nenhuma mensagem para responder', 'Clique em Buscar mensagens. Só aparecem mensagens recebidas nas últimas 24 horas.');
-  return aviso + linhas.map((l) => {
-    const id = pzEsc(l.id);
-    const ate = AnInsights.dataHora(new Date(Date.parse(l.recebida_em) + 24 * 3600 * 1000).toISOString());
-    return `<div class="pz-post" style="padding:14px;margin-top:10px">
-      <div class="pz-form" style="align-items:center;justify-content:space-between"><b>@${pzEsc(l.remetente_nome || 'alguém')}</b><span class="pz-pill">${pzEsc(l.categoria)}</span></div>
-      <p style="margin:8px 0">${pzEsc(l.mensagem_texto)}</p>
-      <div class="muted" style="font-size:12px">Responda até ${pzEsc(ate)}</div>
-      <textarea class="pz-campo" rows="2" style="width:100%;margin-top:6px" id="pz-dm-${id}">${pzEsc(l.rascunho || '')}</textarea>
-      <div class="pz-form" style="margin-top:8px">
-        <button type="button" class="pz-btn fantasma sm" onclick="pzDMAcao('${id}','editar')">Salvar texto</button>
-        ${l.status === 'pendente' ? `<button type="button" class="pz-btn primario sm" onclick="pzDMAcao('${id}','aprovar')">Aprovar</button>` : ''}
-        <button type="button" class="pz-btn fantasma sm" onclick="pzDMAcao('${id}','descartar')">Descartar</button>
-        ${d.envioLigado ? `<button type="button" class="pz-btn escuro sm" onclick="pzDMAcao('${id}','enviar')">Enviar</button>` : ''}
-      </div>
-      ${l.erro ? pzAviso('erro', 'Erro', l.erro) : ''}
-    </div>`;
-  }).join('');
+  const aviso = d.envioLigado ? '' : pzAviso('info', 'O envio ainda está desligado', 'Dá para escrever e aprovar respostas. Elas só saem depois que a Meta liberar a permissão de mensagens.');
+  if (!linhas.length) return aviso + pzVazio('mensagem', 'Nenhuma mensagem para responder', 'Clique em Buscar mensagens para ler as das últimas 24 horas.');
+  return aviso + linhas.map((l) => pzConversaHTML(l, 'dm', d.envioLigado)).join('');
 }
 
 async function pzDMSincronizar() {
@@ -542,73 +513,48 @@ async function pzSecHorarios(el, emp, dados, conta, tok) {
   if (tok !== PZ.token) return;
   if (!m.ok) { el.innerHTML = pzAviso('erro', 'Não foi possível carregar', m.erro); return; }
   const h = m.dados.melhoresHorarios;
-  const suficiente = h && h.suficiente;
-  el.innerHTML = pzBarraConta(emp, dados, conta) + `<div class="pz-grid">
-    <div class="pz-card s7"><div class="pz-card-h"><div><h3>Quando o público responde melhor</h3><small>Média de interações por horário (Brasília)</small></div></div>
-      ${suficiente
-        ? pzRanking(h.top.map((x) => ({ rotulo: `${x.dia} · ${String(x.hora).padStart(2, '0')}h (${x.posts} publicações)`, valor: x.media })), (v) => fmtD(v), ' interações')
-        : pzVazio('🕒', 'Ainda sem base para ranking', `Precisa de pelo menos 10 publicações com medição. Hoje há ${h ? h.posts : 0}.`)}
-    </div>
-    <div class="pz-card s5"><div class="pz-card-h"><div><h3>Como usar</h3><small>Para o calendário de postagem</small></div></div>
-      <div class="pz-lista">
-        <div class="pz-item"><div class="pz-item-txt"><b>Comece pelo topo</b><small>O primeiro horário é a média mais alta do período.</small></div></div>
-        <div class="pz-item"><div class="pz-item-txt"><b>Teste fora do topo</b><small>Publicar em outro horário ajuda a confirmar o padrão.</small></div></div>
-        <div class="pz-item"><div class="pz-item-txt"><b>Amostra pequena</b><small>Com poucas publicações, uma só pode mudar a ordem.</small></div></div>
-      </div></div>
-  </div>`;
+  el.innerHTML = `<section class="pz-card"><div class="pz-card-h"><div><h3>Quando o público responde melhor</h3><small>Média de interações por horário de publicação (Brasília)</small></div></div>
+      ${h && h.suficiente
+        ? pzRanking(h.top.map((x) => ({ rotulo: `${x.dia}, ${String(x.hora).padStart(2, '0')}h (${x.posts} ${x.posts === 1 ? 'publicação' : 'publicações'})`, valor: x.media })), (v) => fmtD(v), ' interações')
+          + '<p class="muted" style="margin-top:18px">Comece pelo primeiro horário e teste um fora do topo de vez em quando. Com poucas publicações, uma só já muda a ordem.</p>'
+        : pzVazio('relogio', 'Ainda sem base para ranking', `Precisa de pelo menos 10 publicações com medição. Hoje há ${h ? h.posts : 0}.`)}
+    </section>`;
 }
 
-// Gráficos da visão geral e do público, depois que o HTML está no lugar.
-function pzDesenharGraficos(sub, m, pubs) {
+// Gráficos da visão geral, depois que o HTML está no lugar.
+function pzDesenharGraficos(sub, m) {
+  if (sub !== 'visao') return;
   const serie = m.serie || [];
   const labels = serie.map((d) => AnInsights.diaCurto(d.data));
-  if (sub === 'visao') {
-    const k = PZ.metrica;
-    const cor = { alcance: '#6D4AFF', visualizacoes: '#0EA5E9', engajamento: '#FF5FA2', cliques: '#F59E0B' }[k] || '#6D4AFF';
-    pzGrafico('pz-ch-evo', {
-      type: 'line',
-      data: { labels, datasets: [{ data: serie.map((d) => d[k]), borderColor: cor, borderWidth: 2.5, tension: 0.38, pointRadius: serie.length > 45 ? 0 : 3, pointHoverRadius: 6, fill: true,
-        backgroundColor: (c) => { const g = c.chart.ctx.createLinearGradient(0, 0, 0, c.chart.height); g.addColorStop(0, cor + '44'); g.addColorStop(1, cor + '00'); return g; } }] },
-      options: pzOpcoes()
-    });
-    pzGrafico('pz-ch-seg', {
-      type: 'line',
-      data: { labels, datasets: [{ data: serie.map((d) => d.seguidores), borderColor: '#12B76A', borderWidth: 2.5, tension: 0.35, pointRadius: 0, fill: true,
-        backgroundColor: (c) => { const g = c.chart.ctx.createLinearGradient(0, 0, 0, c.chart.height); g.addColorStop(0, 'rgba(18,183,106,.28)'); g.addColorStop(1, 'rgba(18,183,106,0)'); return g; } }] },
-      options: pzOpcoes({ zero: false })
-    });
-  }
-  if (sub === 'publico' && m.publico && m.publico.genero && m.publico.genero.length) {
-    pzGrafico('pz-ch-gen', {
-      type: 'doughnut',
-      data: { labels: m.publico.genero.map((x) => x.rotulo), datasets: [{ data: m.publico.genero.map((x) => x.pct), backgroundColor: ['#6D4AFF', '#FF5FA2', '#CBD0E0'], borderWidth: 0, hoverOffset: 6 }] },
-      options: { responsive: true, maintainAspectRatio: false, cutout: '68%', plugins: { legend: { position: 'bottom', labels: { color: '#4A4F6A', usePointStyle: true, boxWidth: 8 } }, tooltip: { callbacks: { label: (c) => ' ' + c.label + ': ' + c.parsed + '%' } } } }
-    });
-  }
+  const cor = pzEmpresaAtual().cor;
+  const linha = (k, opcoes) => ({
+    type: 'line',
+    data: { labels, datasets: [{ data: serie.map((d) => d[k]), borderColor: cor, borderWidth: 2, tension: 0.3, pointRadius: 0, pointHoverRadius: 5, pointHoverBackgroundColor: cor, pointHoverBorderColor: '#fff', pointHoverBorderWidth: 2, fill: true, backgroundColor: cor + '14' }] },
+    options: opcoes
+  });
+  pzGrafico('pz-ch-evo', linha(PZ.metrica, pzOpcoes()));
+  pzGrafico('pz-ch-seg', linha('seguidores', pzOpcoes({ zero: false })));
 }
 
 // ── Concorrentes (de cada empresa) ───────────────────────────────────────────
-function pzCardConcorrente(c, emp) {
+function pzCardConcorrente(c) {
   const u = c.ultimo;
-  const hist = (c.historico || []).map((h) => h.seguidores);
-  const linha = AnInsights.caminhoLinha(hist, 240, 44, 2);
   const tipos = u && u.tipos ? Object.entries(u.tipos).filter(([, n]) => n > 0)
-    .map(([k, n]) => `<span class="pz-pill info">${pzEsc(AnInsights.ROTULO_TIPO[k] || k)} ${n}</span>`).join(' ') : '';
-  return `<article class="pz-card s4 pz-cartao" style="--c:${emp.cor}">
+    .map(([k, n]) => `<span class="pz-pill">${pzEsc(AnInsights.ROTULO_TIPO[k] || k)}: ${n}</span>`).join('') : '';
+  return `<article class="pz-card s4 pz-cartao">
     <div class="pz-cartao-topo"><span class="pz-empresa-ico" aria-hidden="true">${pzEsc((c.handle || '?').charAt(0).toUpperCase())}</span>
-      <div style="min-width:0"><h3>@${pzEsc(c.handle)}</h3><small>${pzEsc(c.displayName || 'sem nome')}</small></div></div>
+      <div style="flex:1"><h3>@${pzEsc(c.handle)}</h3>${c.displayName ? `<small>${pzEsc(c.displayName)}</small>` : ''}</div>
+      ${pzPode('editor') ? `<button type="button" class="slide-remove" aria-label="Remover @${pzEsc(c.handle)}" title="Remover" onclick="pzConcRemover('${c.id}','${pzEsc(c.handle)}')">${ic('lixo')}</button>` : ''}</div>
     ${u ? `<div class="pz-num">
         <div><b>${fmtI(u.seguidores)}</b><span>seguidores</span></div>
         <div><b>${fmtI(u.publicacoes30d)}</b><span>posts em 30 dias</span></div>
         <div><b>${u.engajamentoMedio == null ? 'n/d' : fmtD(u.engajamentoMedio)}</b><span>engajamento médio</span></div>
-        <div><b>${fmtI(u.totalPublicacoes)}</b><span>posts no total</span></div>
+        <div><b>${u.visualizacoesReelsMedia == null ? 'n/d' : fmtI(u.visualizacoesReelsMedia)}</b><span>visualizações por Reel</span></div>
       </div>
-      ${linha ? `<svg class="pz-spark" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true"><path d="${linha}" fill="none" stroke="${emp.cor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>` : ''}
+      ${pzSpark((c.historico || []).map((h) => h.seguidores))}
       ${tipos ? `<div class="pz-chips">${tipos}</div>` : ''}
-      ${u.reelsComViews ? `<div class="muted" style="font-size:12px">Reels: média de ${fmtI(u.visualizacoesReelsMedia)} visualizações (${u.reelsComViews} Reels). Inclui pagas e orgânicas.</div>` : ''}
-      <div class="muted" style="font-size:12px">Atualizado ${AnInsights.dataHora(u.capturadoEm)}</div>`
-      : '<span class="pz-pill warn">Ainda sem consulta</span>'}
-    ${pzPode('editor') ? `<button type="button" class="pz-btn fantasma sm" style="align-self:flex-start" onclick="pzConcRemover('${c.id}','${pzEsc(c.handle)}')">Remover</button>` : ''}
+      <small class="muted">Atualizado em ${AnInsights.dataHora(u.capturadoEm)}. ${fmtI(u.totalPublicacoes)} posts no total.</small>`
+      : '<div><span class="pz-pill warn">Ainda sem consulta</span></div>'}
   </article>`;
 }
 
@@ -616,15 +562,12 @@ function pzCardConcorrente(c, emp) {
 // Você cola a legenda, o app gera o texto, e você copia e publica você mesmo.
 function pzBoxComentario() {
   if (!pzPode('editor')) return '';
-  return `<div class="pz-card s12" style="margin-bottom:16px">
-    <div class="pz-card-h"><div><h3>Comentário para outra conta</h3><small>O app não comenta em posts de outras contas. Cole a legenda do post, gere o comentário e publique você mesmo.</small></div></div>
-    <div class="pz-form">
-      <label class="pz-rotulo" style="flex:1 1 100%">Legenda do post
-        <textarea class="pz-campo" id="pz-com-legenda" rows="3" maxlength="2200" placeholder="Cole aqui a legenda do post"></textarea></label>
-      <button type="button" class="pz-btn primario" onclick="pzGerarComentario()">Gerar comentário</button>
-    </div>
-    <div id="pz-com-saida"></div>
-  </div>`;
+  return `<details class="opcional" style="margin-top:16px;background:var(--folha)"><summary>${ic('mensagem')}Escrever um comentário para o post de outra conta${ic('baixo')}</summary>
+    <div style="align-items:stretch"><p class="muted">Cole a legenda do post, gere o comentário e publique você mesmo no Instagram: a Meta não deixa o painel comentar em posts de outras contas.</p>
+      <textarea class="pz-campo" id="pz-com-legenda" aria-label="Legenda do post" rows="3" maxlength="2200" placeholder="Cole aqui a legenda do post"></textarea>
+      <div><button type="button" class="pz-btn primario" onclick="pzGerarComentario()">${ic('ia')}Gerar comentário</button></div>
+      <div id="pz-com-saida"></div></div>
+  </details>`;
 }
 
 async function pzGerarComentario() {
@@ -635,15 +578,15 @@ async function pzGerarComentario() {
   const r = await pzApi('escrita', { corpo: { tipo: 'comentario', pedido: legenda } });
   if (!r.ok) { saida.innerHTML = pzAviso('erro', 'Não foi possível gerar o comentário', r.erro); return; }
   const avisos = (r.dados.avisos || []).map((a) => pzAviso('info', a.trecho, a.dica)).join('');
-  saida.innerHTML = `<textarea class="pz-campo" id="pz-com-texto" rows="3" style="margin-top:12px;width:100%">${pzEsc(r.dados.texto)}</textarea>${avisos}
-    <button type="button" class="pz-btn fantasma" onclick="pzCopiarComentario()">Copiar</button>`;
+  saida.innerHTML = `<textarea class="pz-campo" id="pz-com-texto" aria-label="Comentário gerado" rows="3">${pzEsc(r.dados.texto)}</textarea>${avisos}
+    <button type="button" class="pz-btn sm" style="margin-top:8px" onclick="pzCopiarComentario()">Copiar</button>`;
 }
 
 function pzCopiarComentario() {
   const campo = document.getElementById('pz-com-texto');
   if (!campo) return;
   campo.select();
-  if (navigator.clipboard) navigator.clipboard.writeText(campo.value);
+  if (navigator.clipboard) navigator.clipboard.writeText(campo.value).then(() => pzToast('Comentário copiado.'));
 }
 
 async function pzSecConcorrentes(el, emp, dados, tok) {
@@ -653,22 +596,22 @@ async function pzSecConcorrentes(el, emp, dados, tok) {
   const todos = r.dados.concorrentes || [];
   const meus = todos.filter((c) => c.empresa === emp.id);
   const semEmpresa = todos.filter((c) => !c.empresa);
-  const acoes = pzPode('editor') ? '<button type="button" class="pz-btn fantasma" onclick="pzConcSincronizar()">Atualizar agora</button>' : '';
-  const topo = pzCabecalho('Concorrentes', `Perfis profissionais que ${emp.nome} acompanha. Dados públicos, atualizados todo dia, às 08h, e pelo botão.`, acoes);
+  const acoes = pzPode('editor') ? `<button type="button" class="pz-btn" onclick="pzConcSincronizar()">${ic('atualizar')}Atualizar agora</button>` : '';
+  const topo = pzCabecalho('Dados públicos de perfis profissionais, atualizados todo dia às 08h.', acoes);
   const form = pzPode('editor')
-    ? `<div class="pz-card s12" style="margin-bottom:16px"><form class="pz-form" onsubmit="pzConcAdicionar(event, '${emp.id}')">
-         <label class="pz-rotulo" style="flex:2 1 220px">Perfil do concorrente
+    ? `<section class="pz-card" style="margin-bottom:16px"><form class="pz-form" onsubmit="pzConcAdicionar(event, '${emp.id}')">
+         <label class="pz-rotulo" style="flex:2 1 200px">Perfil do concorrente
            <input class="pz-campo" id="pz-conc-h" required maxlength="31" placeholder="@perfil" autocomplete="off"></label>
          <label class="pz-rotulo" style="flex:1 1 180px">Nome (opcional)
            <input class="pz-campo" id="pz-conc-n" maxlength="80" placeholder="Como você chama"></label>
          <button type="submit" class="pz-btn primario">Adicionar</button>
-       </form><div class="muted" style="font-size:12px;margin-top:10px">Só entra conta profissional (comercial ou criador) e pública. A Meta confirma antes de salvar.</div></div>`
+       </form><p class="muted" style="margin-top:10px">Só entra conta comercial ou de criador, e pública.</p></section>`
     : '';
   const aviso = r.dados.avisoConsulta ? pzAviso('info', 'Consulta indisponível', r.dados.avisoConsulta) : '';
-  const extra = semEmpresa.length ? pzAviso('info', `${semEmpresa.length} concorrente(s) sem empresa`, 'Ligue cada um a uma empresa na aba Configurações, para aparecer aqui.') : '';
-  el.innerHTML = topo + aviso + extra + form + pzBoxComentario() + (meus.length
-    ? `<div class="pz-grid">${meus.map((c) => pzCardConcorrente(c, emp)).join('')}</div>`
-    : pzVazio('🎯', `Nenhum concorrente de ${emp.nome}`, 'Cadastre um perfil profissional para comparar alcance, frequência e engajamento.'));
+  const extra = semEmpresa.length ? pzAviso('info', `${semEmpresa.length} ${semEmpresa.length > 1 ? 'concorrentes' : 'concorrente'} sem empresa`, 'Ligue cada um a uma empresa em Configurações, para aparecer aqui.') : '';
+  el.innerHTML = topo + aviso + extra + form + (meus.length
+    ? `<div class="pz-grid">${meus.map((c) => pzCardConcorrente(c)).join('')}</div>`
+    : pzVazio('alvo', 'Nenhum concorrente cadastrado', 'Cadastre um perfil profissional para comparar frequência e engajamento.')) + pzBoxComentario();
 }
 
 async function pzConcAdicionar(ev, empresa) {
@@ -684,7 +627,7 @@ async function pzConcAdicionar(ev, empresa) {
 }
 
 async function pzConcRemover(id, handle) {
-  if (!confirm(`Remover @${handle}? O histórico dela também será apagado.`)) return;
+  if (!confirm(`Remover @${handle}? O histórico desse perfil também será apagado.`)) return;
   const r = await pzApi('concorrentes-remover', { corpo: { id } });
   if (!r.ok) { pzToast(r.erro, true); return; }
   pzLimparCache();
@@ -715,27 +658,26 @@ async function pzSecRelatorios(el, emp, dados, conta, tok) {
   if (PZ.rel.empresa !== emp.id || PZ.rel.org !== PZ.org) {
     PZ.rel = { ...PZ.rel, empresa: emp.id, org: PZ.org, relatorio: null, csv: null, conta };
   }
-  const ids = pzIgDaEmpresa(dados, emp.id).map((c) => c.id);
-  if (!ids.includes(PZ.rel.conta)) PZ.rel.conta = conta;
-  if (tok !== PZ.token) return;
   const ig = pzIgDaEmpresa(dados, emp.id);
-  const tipos = [['semanal', 'Semanal · 7 dias'], ['mensal', 'Mensal · mês anterior'], ['personalizado', 'Personalizado']];
+  if (!ig.some((c) => c.id === PZ.rel.conta)) PZ.rel.conta = conta;
+  if (tok !== PZ.token) return;
+  const tipos = [['semanal', 'Últimos 7 dias'], ['mensal', 'Mês anterior'], ['personalizado', 'Outro período']];
   const datas = PZ.rel.tipo === 'personalizado'
-    ? `<div class="pz-form"><label class="pz-rotulo">Início<input class="pz-campo" type="date" id="pz-rel-ini" value="${PZ.rel.ini}"></label>
-       <label class="pz-rotulo">Fim<input class="pz-campo" type="date" id="pz-rel-fim" value="${PZ.rel.fim}"></label></div>` : '';
-  const opcoes = ig.map((c) => `<option value="${pzEsc(c.id)}"${c.id === PZ.rel.conta ? ' selected' : ''}>${pzEsc(pzNomeConta(c))}</option>`).join('');
-  const config = `<div class="pz-card s4"><div class="pz-card-h"><div><h3>Montar relatório</h3><small>Lê só os dados sincronizados</small></div></div>
-    <div class="pz-lista" style="gap:14px">
-      <div class="pz-chips">${tipos.map(([v, t]) => `<button type="button" class="pz-chipbtn ${PZ.rel.tipo === v ? 'on' : ''}" onclick="pzRelTipo('${v}')">${t}</button>`).join('')}</div>
-      ${datas}
-      <label class="pz-rotulo">Conta<select class="pz-campo" id="pz-rel-conta">${opcoes}</select></label>
+    ? `<label class="pz-rotulo">Início<input class="pz-campo" type="date" id="pz-rel-ini" value="${PZ.rel.ini}"></label>
+       <label class="pz-rotulo">Fim<input class="pz-campo" type="date" id="pz-rel-fim" value="${PZ.rel.fim}"></label>` : '';
+  const escolha = ig.length > 1
+    ? `<label class="pz-rotulo">Conta<select class="pz-campo" id="pz-rel-conta">${ig.map((c) => `<option value="${pzEsc(c.id)}"${c.id === PZ.rel.conta ? ' selected' : ''}>${pzEsc(pzNomeConta(c))}</option>`).join('')}</select></label>`
+    : `<input type="hidden" id="pz-rel-conta" value="${pzEsc(PZ.rel.conta)}">`;
+  const config = `<section class="pz-card" style="margin-bottom:16px"><div class="pz-form"${datas || ig.length > 1 ? '' : ' style="align-items:center"'}>
+      <div class="pz-chips">${tipos.map(([v, t]) => `<button type="button" class="pz-chipbtn${PZ.rel.tipo === v ? ' on' : ''}" aria-pressed="${PZ.rel.tipo === v}" onclick="pzRelTipo('${v}')">${t}</button>`).join('')}</div>
+      ${datas}${escolha}
       <button type="button" class="pz-btn primario" id="pz-rel-gerar" onclick="pzGerarRelatorio()">Gerar relatório</button>
-    </div></div>`;
-  const acoes = PZ.rel.relatorio ? `<div class="pz-ph-acoes" style="margin-bottom:12px"><button type="button" class="pz-btn fantasma sm" onclick="pzBaixarCsv()">Baixar CSV</button><button type="button" class="pz-btn escuro sm" onclick="window.print()">Salvar como PDF</button></div>` : '';
+    </div></section>`;
+  const nome = pzNomeConta(ig.find((c) => c.id === PZ.rel.conta) || ig[0]);
   const saida = PZ.rel.relatorio
-    ? `<div class="pz-card s8" style="padding:0;background:transparent;border:0;box-shadow:none">${acoes}<div id="pz-folha" class="pz-folha">${pzHtmlRelatorio(PZ.rel.relatorio)}</div></div>`
-    : `<div class="pz-card s8">${pzVazio('📄', 'Nenhum relatório gerado', 'Escolha o período e clique em Gerar relatório. O relatório traz os números, a comparação com o período anterior e o que a API não mostra.')}</div>`;
-  el.innerHTML = pzCabecalho('Relatórios', `Relatório de ${emp.nome}, com os números do período e a comparação com o anterior.`) + `<div class="pz-grid">${config}${saida}</div>`;
+    ? `<div class="pz-ph"><p></p><div class="pz-ph-acoes"><button type="button" class="pz-btn" onclick="pzBaixarCsv()">${ic('baixar')}Baixar planilha</button><button type="button" class="pz-btn" onclick="window.print()">${ic('arquivo')}Salvar em PDF</button></div></div><div id="pz-folha" class="pz-folha">${pzHtmlRelatorio(PZ.rel.relatorio)}</div>`
+    : pzVazio('arquivo', 'Escolha o período e gere o relatório', `Traz os números de ${nome}, a comparação com o período anterior e o que a API não mostra.`);
+  el.innerHTML = config + saida;
 }
 
 function pzRelTipo(tipo) {
@@ -796,9 +738,9 @@ function pzHtmlRelatorio(r) {
     : '';
   const lim = `<h3>Limitações e o que não aparece</h3><ul>${r.limitacoes.map((x) => `<li>${pzEsc(x)}</li>`).join('')}</ul>`;
   return `<h2>${pzEsc(r.titulo)}</h2>
-    <div class="sub">Período ${AnInsights.diaCurto(r.periodo.ini)} a ${AnInsights.diaCurto(r.periodo.fim)} (${r.periodo.dias} dias) · anterior ${AnInsights.diaCurto(r.periodoAnterior.ini)} a ${AnInsights.diaCurto(r.periodoAnterior.fim)}</div>
-    <div class="sub">Escopo: ${pzEsc(r.escopo)} · Gerado em ${AnInsights.dataHora(r.geradoEm)}</div>
-    ${r.semDados ? '<div class="sub" style="color:#B42318;margin-top:8px">Sem dados sincronizados neste período. Os números aparecem como n/d.</div>' : ''}
+    <div class="sub">Período ${AnInsights.diaCurto(r.periodo.ini)} a ${AnInsights.diaCurto(r.periodo.fim)} (${r.periodo.dias} dias), comparado com ${AnInsights.diaCurto(r.periodoAnterior.ini)} a ${AnInsights.diaCurto(r.periodoAnterior.fim)}</div>
+    <div class="sub">Conta: ${pzEsc(r.escopo)}. Gerado em ${AnInsights.dataHora(r.geradoEm)}</div>
+    ${r.semDados ? '<div class="sub" style="color:var(--erro);margin-top:8px">Sem dados sincronizados neste período. Os números aparecem como n/d.</div>' : ''}
     <h3>Indicadores</h3><div class="pz-kpis">${kpis}</div>
     ${diario}${pubs}${lim}`;
 }
@@ -807,41 +749,35 @@ function pzHtmlRelatorio(r) {
 async function pzSecIA(el, emp, dados, conta, tok) {
   const hist = await pzIAHist();
   if (tok !== PZ.token) return;
-  const ids = pzIgDaEmpresa(dados, emp.id).map((c) => c.id);
+  const ig = pzIgDaEmpresa(dados, emp.id);
+  const ids = ig.map((c) => c.id);
   if (!ids.includes(PZ.ia.conta)) PZ.ia.conta = conta;
   const analises = hist.ok ? (hist.dados.analises || []).filter((a) => a.contaId && ids.includes(a.contaId)) : [];
   const p = pzPeriodo();
-  const opcoes = pzIgDaEmpresa(dados, emp.id).map((c) => `<option value="${pzEsc(c.id)}"${c.id === PZ.ia.conta ? ' selected' : ''}>${pzEsc(pzNomeConta(c))}</option>`).join('');
-  const podeGerar = pzPode('editor');
-  const painel = `<div class="pz-card s4">
-      <div class="pz-card-h"><div><h3>Gerar análise</h3><small>Período ${AnInsights.diaCurto(p.ini)} a ${AnInsights.diaCurto(p.fim)}</small></div></div>
-      <div class="pz-lista" style="gap:14px">
-        <label class="pz-rotulo">Conta<select class="pz-campo" onchange="pzIaConta(this.value)">${opcoes}</select></label>
-        ${podeGerar
-          ? `<button type="button" class="pz-btn primario" onclick="pzGerarIA()" ${PZ.ia.gerando ? 'disabled' : ''}>${PZ.ia.gerando ? 'Analisando…' : 'Gerar análise'}</button>`
-          : '<div class="pz-aviso info"><div><b>Só leitura</b>Gerar uma análise é feito por editor ou mais. Você pode ler as já feitas.</div></div>'}
-        <div class="muted" style="font-size:12px">A IA recebe números, médias por formato e horários. Não recebe legendas nem dados individuais de seguidores.</div>
-      </div></div>`;
+  const escolha = ig.length > 1
+    ? `<select class="pz-campo" aria-label="Conta" onchange="pzIaConta(this.value)">${ig.map((c) => `<option value="${pzEsc(c.id)}"${c.id === PZ.ia.conta ? ' selected' : ''}>${pzEsc(pzNomeConta(c))}</option>`).join('')}</select>` : '';
+  const gerar = pzPode('editor')
+    ? `<button type="button" class="pz-btn primario" onclick="pzGerarIA()" ${PZ.ia.gerando ? 'disabled' : ''}>${ic('ia')}${PZ.ia.gerando ? 'Analisando…' : `Analisar ${AnInsights.diaCurto(p.ini)} a ${AnInsights.diaCurto(p.fim)}`}</button>` : '';
   const mostrar = (PZ.ia.ver && analises.find((a) => a.id === PZ.ia.ver)) || analises[0] || null;
-  const corpo = mostrar ? pzHtmlAnaliseIA(mostrar) : pzVazio('🧠', 'Nenhuma análise ainda', 'Escolha a conta ao lado e gere a primeira análise do período.');
+  const corpo = mostrar ? pzHtmlAnaliseIA(mostrar) : pzVazio('ia', 'Nenhuma análise ainda', 'Escolha o período no topo e gere a primeira análise.');
   const historico = analises.length > 1
-    ? `<div class="pz-card s12"><div class="pz-card-h"><div><h3>Histórico</h3><small>Análises anteriores desta empresa</small></div></div>
-       <div class="pz-chips">${analises.map((a) => `<button type="button" class="pz-chipbtn ${mostrar && a.id === mostrar.id ? 'on' : ''}" onclick="pzVerIA('${a.id}')">${AnInsights.diaCurto(a.periodo.ini)} a ${AnInsights.diaCurto(a.periodo.fim)} · ${a.status === 'ok' ? 'análise' : (a.status === 'insufficient_data' ? 'sem dados' : 'erro')} · ${AnInsights.dataHora(a.criadaEm)}</button>`).join('')}</div></div>`
+    ? `<section class="pz-card s4"><div class="pz-card-h"><div><h3>Análises anteriores</h3></div></div>
+       <div class="pz-chips">${analises.map((a) => `<button type="button" class="pz-chipbtn${mostrar && a.id === mostrar.id ? ' on' : ''}" title="Gerada em ${AnInsights.dataHora(a.criadaEm)}" onclick="pzVerIA('${a.id}')">${AnInsights.diaCurto(a.periodo.ini)} a ${AnInsights.diaCurto(a.periodo.fim)}${a.status === 'ok' ? '' : (a.status === 'insufficient_data' ? ', sem dados' : ', erro')}</button>`).join('')}</div></section>`
     : '';
-  el.innerHTML = pzCabecalho('Inteligência', `Análises em linguagem simples sobre ${emp.nome}, feitas só com os números sincronizados. Sem dado, a análise diz o que falta.`) +
-    `<div class="pz-grid">${painel}<div class="pz-card s8">${corpo}</div>${historico}</div>`;
+  el.innerHTML = pzCabecalho('A IA lê só os números sincronizados: totais, médias por formato e horários. Não recebe legendas nem dados de seguidores.', escolha + gerar)
+    + `<div class="pz-grid" style="align-items:start"><section class="pz-card ${historico ? 's8' : 's12'}">${corpo}</section>${historico}${pzBoxPerfil(conta)}</div>`;
 }
 
 function pzHtmlAnaliseIA(a) {
   const an = a.analise || {};
   const lista = (titulo, itens) => (itens && itens.length
-    ? `<h4 style="margin:18px 0 6px;font-size:13px;color:var(--ink2)">${titulo}</h4><ul class="pz-ia-lista">${itens.map((x) => `<li>${pzEsc(x)}</li>`).join('')}</ul>`
+    ? `<h4 class="pz-secao">${titulo}</h4><ul class="pz-ia-lista">${itens.map((x) => `<li>${pzEsc(x)}</li>`).join('')}</ul>`
     : '');
-  const meta = `<div class="muted" style="font-size:12px">Período ${AnInsights.diaCurto(a.periodo.ini)} a ${AnInsights.diaCurto(a.periodo.fim)} · gerada ${AnInsights.dataHora(a.criadaEm)}${a.modelo ? ' · modelo ' + pzEsc(a.modelo) : ''}</div>`;
+  const meta = `<small class="muted">${AnInsights.diaCurto(a.periodo.ini)} a ${AnInsights.diaCurto(a.periodo.fim)}, gerada em ${AnInsights.dataHora(a.criadaEm)}${a.modelo ? ` (${pzEsc(a.modelo)})` : ''}</small>`;
   if (a.status === 'insufficient_data' || a.status === 'error') {
-    return `${meta}<h3 style="margin-top:10px;font-size:17px">${a.status === 'error' ? 'A análise não foi gerada' : 'Dados insuficientes para analisar'}</h3>${lista('O que faltou', an.limitacoes)}`;
+    return `<h3>${a.status === 'error' ? 'A análise não foi gerada' : 'Dados insuficientes para analisar'}</h3>${meta}${lista('O que faltou', an.limitacoes)}`;
   }
-  return `${meta}<h3 style="margin-top:10px;font-size:17px">Resumo</h3><p style="margin-top:8px;font-size:15px;line-height:1.6">${pzEsc(an.resumo || '')}</p>
+  return `<h3>Resumo</h3>${meta}<p style="margin-top:10px;font-size:15px;line-height:1.6">${pzEsc(an.resumo || '')}</p>
     ${lista('Pontos fortes', an.pontos_fortes)}${lista('Pontos de atenção', an.pontos_de_atencao)}${lista('Próximos passos', an.proximos_passos)}${lista('Limitações', an.limitacoes)}`;
 }
 
@@ -861,14 +797,15 @@ async function pzGerarIA() {
   pzRender();
 }
 
-// Topo da aba Contas: última sincronização e saída da conta.
-function pzAcoesContas() {
-  const ultima = pzUltimaSincronizacao();
-  const sync = ultima
-    ? `<span class="pz-pill ok">Sincronizado ${pzEsc(AnInsights.dataHora(ultima))}</span>`
-    : '<span class="pz-pill warn">Sem sincronização ainda</span>';
-  const inicial = pzEsc(((PZ.sessao && PZ.sessao.user && PZ.sessao.user.email) || '?').charAt(0).toUpperCase());
-  return `${sync}<span class="pz-avatar" aria-hidden="true">${inicial}</span><button type="button" class="pz-btn fantasma sm" onclick="pzSair()">Sair</button>`;
+// Este aparelho: login do painel e do Google Drive, que valem só neste navegador.
+function pzBoxAparelho() {
+  const drive = typeof hasValidDriveToken === 'function' && hasValidDriveToken();
+  const email = (PZ.sessao && PZ.sessao.user && PZ.sessao.user.email) || '';
+  return `<section class="pz-card s12"><div class="pz-card-h"><div><h3>Este aparelho</h3></div></div><div class="pz-lista">
+      <div class="pz-item"><div class="pz-item-txt"><b>Google Drive</b><small>${drive ? 'Conectado. As mídias ganham uma cópia na pasta da empresa.' : 'Não conectado. Conecte para buscar e guardar mídias.'}</small></div>
+        ${drive ? '<span class="pz-pill ok">Conectado</span>' : '<button type="button" class="pz-btn sm" onclick="connectGoogleDrive()">Conectar</button>'}</div>
+      <div class="pz-item"><div class="pz-item-txt"><b>Login do painel</b><small>${pzEsc(email)}</small></div><button type="button" class="pz-btn sm" onclick="pzSair()">Sair</button></div>
+    </div></section>`;
 }
 
 // ── Contas (conexões e empresa de cada conta) ────────────────────────────────
@@ -883,43 +820,37 @@ async function pzSecContas(el, emp, dados, tok) {
   const podeEdit = pzPode('editor');
   const opcoesEmp = (atual) => ['<option value="">Sem empresa</option>']
     .concat(PZ_EMPRESAS.map((e) => `<option value="${e.id}"${atual === e.id ? ' selected' : ''}>${pzEsc(e.nome)}</option>`)).join('');
+  const rede = (c) => (c.platform === 'instagram' ? 'Instagram' : 'Facebook');
+  const seletor = (c, atual) => (podeAdm
+    ? `<select class="pz-campo" aria-label="Empresa de ${pzEsc(pzNomeConta(c))}" onchange="pzDefinirEmpresa('${pzEsc(c.id)}', this.value)">${opcoesEmp(atual)}</select>`
+    : pzEsc((PZ_EMPRESAS.find((e) => e.id === atual) || { nome: 'Sem empresa' }).nome));
   const linha = (c) => `<tr>
-      <td><span class="pz-pill ${c.platform === 'instagram' ? 'roxo' : 'info'}">${c.platform === 'instagram' ? 'Instagram' : 'Facebook'}</span></td>
-      <td><b>${pzEsc(pzNomeConta(c))}</b></td>
-      <td>${podeAdm ? `<select class="pz-campo pequeno" aria-label="Empresa desta conta" onchange="pzDefinirEmpresa('${pzEsc(c.id)}', this.value)">${opcoesEmp(c.empresa)}</select>` : pzEsc((PZ_EMPRESAS.find((e) => e.id === c.empresa) || { nome: 'sem empresa' }).nome)}</td>
-      <td><span class="pz-pill ${c.status === 'active' ? 'ok' : 'bad'}">${c.status === 'active' ? 'Ativa' : pzEsc(c.status)}</span></td>
-      <td>${c.last_synced_at ? AnInsights.dataHora(c.last_synced_at) : 'nunca'}</td>
+      <td data-t="Conta"><b>${pzEsc(pzNomeConta(c))}</b></td><td data-t="Rede">${rede(c)}</td>
+      <td data-t="Empresa">${seletor(c, c.empresa)}</td>
+      <td data-t="Situação"><span class="pz-pill ${c.status === 'active' ? 'ok' : 'bad'}">${c.status === 'active' ? 'Ativa' : pzEsc(c.status)}</span></td>
+      <td data-t="Sincronizada">${c.last_synced_at ? AnInsights.dataHora(c.last_synced_at) : 'nunca'}</td>
     </tr>`;
+  const tabela = (cab, linhas) => `<table class="pz-tabela"><thead><tr>${cab.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${linhas}</tbody></table>`;
   const tabelaMinhas = minhas.length
-    ? `<table class="pz-tabela"><thead><tr><th>Tipo</th><th>Conta</th><th>Empresa</th><th>Situação</th><th>Última sincronização</th></tr></thead><tbody>${minhas.map(linha).join('')}</tbody></table>`
-    : pzVazio('🔌', `Nenhuma conta de ${emp.nome}`, 'Ligue uma conta do Instagram ou uma Página do Facebook a esta empresa, pela lista abaixo.');
+    ? tabela(['Conta', 'Rede', 'Empresa', 'Situação', 'Sincronizada'], minhas.map(linha).join(''))
+    : pzVazio('ajustes', 'Nenhuma conta conectada', 'Conecte uma conta ou ligue uma das que estão sem empresa.');
+  const cartao = (titulo, texto, corpo, acoes = '') => `<section class="pz-card s12"><div class="pz-card-h"><div><h3>${titulo}</h3>${texto ? `<small>${texto}</small>` : ''}</div>${acoes ? `<div class="pz-chips">${acoes}</div>` : ''}</div>${corpo}</section>`;
   const aSemEmpresa = semEmpresa.length
-    ? `<div class="pz-card s12"><div class="pz-card-h"><div><h3>Contas sem empresa</h3><small>Ligue cada uma à empresa dela</small></div></div>
-        <table class="pz-tabela"><thead><tr><th>Tipo</th><th>Conta</th><th>Ligar a</th></tr></thead><tbody>${semEmpresa.map((c) => `<tr>
-          <td><span class="pz-pill ${c.platform === 'instagram' ? 'roxo' : 'info'}">${c.platform === 'instagram' ? 'Instagram' : 'Facebook'}</span></td>
-          <td><b>${pzEsc(pzNomeConta(c))}</b></td>
-          <td>${podeAdm ? `<select class="pz-campo pequeno" aria-label="Ligar conta a uma empresa" onchange="pzDefinirEmpresa('${pzEsc(c.id)}', this.value)">${opcoesEmp(null)}</select>` : '<span class="muted">Só owner ou admin</span>'}</td>
-        </tr>`).join('')}</tbody></table></div>`
+    ? cartao('Contas sem empresa', 'Ligue cada uma à empresa dela', tabela(['Conta', 'Rede', 'Ligar a'], semEmpresa.map((c) => `<tr>
+          <td data-t="Conta"><b>${pzEsc(pzNomeConta(c))}</b></td><td data-t="Rede">${rede(c)}</td><td data-t="Ligar a">${seletor(c, null)}</td></tr>`).join('')))
     : '';
   const aConc = concSemEmpresa.length && podeEdit
-    ? `<div class="pz-card s12"><div class="pz-card-h"><div><h3>Concorrentes sem empresa</h3><small>Ligue cada perfil a uma empresa para aparecer na aba dela</small></div></div>
-        <table class="pz-tabela"><thead><tr><th>Perfil</th><th>Ligar a</th></tr></thead><tbody>${concSemEmpresa.map((c) => `<tr>
-          <td><b>@${pzEsc(c.handle)}</b></td>
-          <td><select class="pz-campo pequeno" aria-label="Ligar concorrente a uma empresa" onchange="pzConcDefinirEmpresa('${pzEsc(c.id)}', this.value)">${opcoesEmp(null)}</select></td>
-        </tr>`).join('')}</tbody></table></div>`
+    ? cartao('Concorrentes sem empresa', 'Ligue cada perfil a uma empresa para ele aparecer na Análise dela', tabela(['Perfil', 'Ligar a'], concSemEmpresa.map((c) => `<tr>
+          <td data-t="Perfil"><b>@${pzEsc(c.handle)}</b></td>
+          <td data-t="Ligar a"><select class="pz-campo" aria-label="Empresa de @${pzEsc(c.handle)}" onchange="pzConcDefinirEmpresa('${pzEsc(c.id)}', this.value)">${opcoesEmp(null)}</select></td></tr>`).join('')))
     : '';
   const acoes = podeAdm
-    ? `<button type="button" class="pz-btn primario" onclick="pzConectar('meta-iniciar')">Conectar Instagram / Facebook</button>
-       <button type="button" class="pz-btn escuro" onclick="pzSincronizar()">Sincronizar agora</button>`
-    : '<span class="muted">Só owner ou admin conectam contas e sincronizam.</span>';
-  el.innerHTML = pzCabecalho('Configurações', `Contas de ${emp.nome} e a sincronização. A sincronização automática roda todo dia, às 08h (Brasília).`, pzAcoesContas()) +
-    `<div class="pz-grid">
-      ${pzBoxPerfil(pzContaDaEmpresa(dados, emp.id))}
-      <div class="pz-card s12"><div class="pz-card-h"><div><h3>Conectar e sincronizar</h3><small>Você entra no login oficial da Meta. Nenhuma senha de rede social é pedida.</small></div></div>
-        <div class="pz-chips">${acoes}</div></div>
-      <div class="pz-card s12"><div class="pz-card-h"><div><h3>Contas de ${pzEsc(emp.nome)}</h3><small>Mude a empresa de uma conta pelo seletor</small></div></div>${tabelaMinhas}</div>
-      ${aSemEmpresa}
-      ${aConc}
+    ? `<button type="button" class="pz-btn" onclick="pzSincronizar()">${ic('atualizar')}Sincronizar agora</button>
+       <button type="button" class="pz-btn primario" onclick="pzConectar('meta-iniciar')">Conectar Instagram ou Facebook</button>`
+    : '<span class="muted">Só owner ou admin conectam contas.</span>';
+  el.innerHTML = `<div class="pz-grid">
+      ${cartao('Contas conectadas', 'Sincronizam sozinhas todo dia, às 08h. A conexão usa o login oficial da Meta.', tabelaMinhas, acoes)}
+      ${aSemEmpresa}${aConc}${pzBoxAparelho()}
     </div>`;
 }
 

@@ -7,7 +7,7 @@ const path = require('path');
 const vm = require('vm');
 
 const raiz = path.join(__dirname, '..');
-const arquivos = ['analise-insights.js', 'analise-app.js', 'analise-paginas.js'];
+const arquivos = ['painel-ui.js', 'analise-insights.js', 'analise-app.js', 'analise-paginas.js'];
 
 // Elementos da página que o código procura pelo id (os que existem no index.html).
 // Elemento falso com o mesmo formato que o navegador usa (innerHTML e classList).
@@ -28,6 +28,7 @@ const contexto = {
     readyState: 'complete',
     getElementById: (id) => elementos[id] || null,
     querySelector: () => null,
+    querySelectorAll: () => [],
     addEventListener() {},
     createElement: () => ({ style: {}, setAttribute() {} }),
     body: { appendChild() {}, dataset: {} }
@@ -149,6 +150,7 @@ const emp = PZ_EMPRESAS[0];
 
   semLixo(run("pzHtmlLogin")(), 'login');
   semLixo(run("pzHtmlSemOrg")(), 'sem organização');
+  PZ.secao = 'visao';
   semLixo(run("pzHtmlBarra")(emp), 'barra da empresa');
   assert.ok(run("pzHtmlBarra")(emp).includes('pz-sub'));
   assert.ok(run("pzHtmlBarra")(emp).includes('pz-seg'));
@@ -166,7 +168,10 @@ const emp = PZ_EMPRESAS[0];
   };
   const visaoTela = await sec('visao');
   semLixo(visaoTela, 'aba visão');
-  assert.ok(visaoTela.includes('Alcance') && visaoTela.includes('planetacorpoclubmais'), 'visão da empresa mostra a conta dela');
+  assert.ok(visaoTela.includes('Alcance') && visaoTela.includes('Treino de hoje'), 'visão da empresa mostra os números e as publicações dela');
+  const responder = await sec('responder');
+  semLixo(responder, 'aba responder');
+  assert.ok(responder.includes('Buscar comentários') && responder.includes('Buscar mensagens'), 'responder reúne comentários e mensagens');
   semLixo(await sec('publico'), 'aba público');
   assert.ok((await sec('publico')).includes('Faixa etária'));
   semLixo(await sec('publicacoes'), 'aba publicações');
@@ -197,7 +202,9 @@ const emp = PZ_EMPRESAS[0];
 
   // 4) Carregamento completo: o painel da empresa monta cabeçalho, abas e a página
   PZ.empresa = 'academia';
-  PZ.sub = { academia: 'visao' };
+  PZ.secao = 'visao';
+  elementos['menu'] = novoElemento('menu');
+  elementos['pz-conta'] = novoElemento('pz-conta');
   PZ.token = 0;
   elementos['pz-pagina'] = novoElemento('pz-pagina');
   run('pzRender')();
@@ -208,22 +215,25 @@ const emp = PZ_EMPRESAS[0];
   const pagina = elementos['pz-pagina'].innerHTML;
   semLixo(pagina, 'página da visão geral');
   assert.ok(pagina.includes('Alcance'), 'a página da visão geral chegou ao painel');
-  assert.ok(pagina.includes('Configurações'), 'botão Configurações ao lado da conta');
+  const menu = elementos['menu'].innerHTML;
+  semLixo(menu, 'menu');
+  ['Publicar', 'Calendário', 'Histórico', 'Análise', 'Configurações'].forEach((nome) => assert.ok(menu.includes(nome), 'menu: ' + nome));
+  assert.ok(elementos['pz-conta'].innerHTML.includes('@planetacorpoclubmais'), 'a conta aparece no topo da análise');
 
-  // 4b) Publicar: o seletor de conta aparece acima do conteúdo, e trocar de empresa por ele fica no Publicar
-  PZ.sub = { academia: 'publicar' };
-  elementos['pz-publicar-conta'] = novoElemento('pz-publicar-conta');
+  // 4b) Publicar: o seletor de conta aparece no topo, e trocar de empresa por ele fica no Publicar
+  PZ.secao = 'publicar';
+  elementos['pz-conta'] = novoElemento('pz-conta');
   run('pzRender')();
   await espera(60);
   assert.ok(elementos['pa-academia'].innerHTML.includes('pz-publicar-slot'), 'publicar: o conteúdo continua na tela');
-  const seletorPub = elementos['pz-publicar-conta'].innerHTML;
+  const seletorPub = elementos['pz-conta'].innerHTML;
   semLixo(seletorPub, 'seletor do publicar');
   assert.ok(seletorPub.includes('Conta das análises') && seletorPub.includes('@planetacorpoclubmais'), 'publicar: seletor com as contas');
   let foiPara = null;
   contexto.go = (empresa) => { foiPara = empresa; };
   run('pzEscolherConta')({ selectedIndex: 0, value: 'c9', options: [{ dataset: { empresa: 'sorveteria' } }] });
   assert.strictEqual(foiPara, 'sorveteria', 'trocar para conta de outra empresa abre essa empresa');
-  assert.strictEqual(PZ.sub.sorveteria, 'publicar', 'a outra empresa abre no Publicar');
+  assert.strictEqual(PZ.secao, 'publicar', 'a outra empresa abre no Publicar');
   assert.strictEqual(PZ.contaPor.sorveteria, 'c9');
 
   // 5) Pedidos iguais em paralelo viram uma só busca

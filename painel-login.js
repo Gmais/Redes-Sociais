@@ -9,10 +9,6 @@
   var cliente = null;
   var botao = null;
 
-  var ESTILO_CAMPO = 'width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #cfd4dc;border-radius:8px;font:inherit;font-size:14px;margin-top:4px;';
-  var ESTILO_BOTAO = 'padding:9px 14px;border:0;border-radius:8px;background:#e63900;color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;margin-right:6px;margin-top:12px;';
-  var ESTILO_LINK = 'background:none;border:0;color:#2b5fd9;font:inherit;font-size:13px;cursor:pointer;padding:0;margin-top:12px;text-decoration:underline;';
-
   function sb() {
     if (cliente) return cliente;
     if (!window.supabase || typeof SUPABASE_URL === 'undefined') return null;
@@ -34,10 +30,11 @@
     }, function () { return null; });
   }
 
+  // Botão da lateral: "Entrar" ou "Sair", conforme a sessão
   function atualizarBotao() {
     if (!botao) return;
     token().then(function (t) {
-      botao.textContent = t ? 'Sair' : 'Entrar';
+      botao.innerHTML = ic(t ? 'sair' : 'entrar') + '<span>' + (t ? 'Sair' : 'Entrar') + '</span>';
       botao.setAttribute('data-logado', t ? '1' : '0');
     });
   }
@@ -58,19 +55,15 @@
     });
   };
 
+  // Janela, no mesmo estilo das outras (Esc e foco são tratados em painel-ui.js)
   function abrir(titulo) {
     fechar();
     var fundo = document.createElement('div');
     fundo.id = 'painel-login-fundo';
-    fundo.setAttribute('style', 'position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:6000;display:flex;align-items:center;justify-content:center;padding:16px;');
-    var caixa = document.createElement('div');
-    caixa.setAttribute('style', 'background:#fff;color:#111827;border-radius:14px;padding:22px;width:100%;max-width:360px;box-shadow:0 12px 36px rgba(0,0,0,.25);font-size:14px;');
-    caixa.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-      '<strong style="font-size:16px;">' + titulo + '</strong>' +
-      '<button type="button" id="pl-fechar" aria-label="Fechar" style="background:none;border:0;font-size:18px;cursor:pointer;color:#6b7280;">✕</button></div>' +
-      '<div id="pl-corpo" style="margin-top:12px;"></div>' +
-      '<div id="pl-msg" style="margin-top:10px;font-size:13px;min-height:16px;"></div>';
-    fundo.appendChild(caixa);
+    fundo.className = 'sx-overlay on';
+    fundo.innerHTML = '<div class="sx-box estreita"><div class="sx-head"><h3>' + titulo + '</h3>' +
+      '<button type="button" class="sx-close" id="pl-fechar" aria-label="Fechar">' + ic('fechar') + '</button></div>' +
+      '<div class="sx-body"><div id="pl-corpo"></div><p class="pl-msg" id="pl-msg" role="status"></p></div></div>';
     document.body.appendChild(fundo);
     document.getElementById('pl-fechar').onclick = fechar;
     fundo.onclick = function (e) { if (e.target === fundo) fechar(); };
@@ -79,19 +72,22 @@
 
   function fechar() {
     var f = document.getElementById('painel-login-fundo');
-    if (f) f.parentNode.removeChild(f);
+    if (!f) return;
+    f.classList.remove('on');
+    f.parentNode.removeChild(f);
+    document.body.style.overflow = '';
   }
 
   function aviso(texto, erro) {
     var m = document.getElementById('pl-msg');
     if (!m) return;
     m.textContent = texto;
-    m.style.color = erro ? '#b42318' : '#067647';
+    m.className = 'pl-msg' + (erro ? ' erro' : '');
   }
 
   function campo(id, rotulo, tipo, autocompletar) {
-    return '<label style="display:block;font-size:13px;color:#374151;margin-top:8px;">' + rotulo +
-      '<input id="' + id + '" type="' + tipo + '" autocomplete="' + autocompletar + '" style="' + ESTILO_CAMPO + '"></label>';
+    return '<label class="pz-rotulo">' + rotulo +
+      '<input class="pz-campo" id="' + id + '" type="' + tipo + '" autocomplete="' + autocompletar + '" required></label>';
   }
 
   function valorDo(id) {
@@ -99,16 +95,34 @@
     return el ? el.value.trim() : '';
   }
 
-  function abrirLogin(avisoInicial) {
-    var corpo = abrir('Entrar no painel');
-    corpo.innerHTML = (avisoInicial ? '<p style="margin:0 0 4px;color:#4b5563;">' + avisoInicial + '</p>' : '') +
-      campo('pl-email', 'E-mail', 'email', 'username') +
-      campo('pl-senha', 'Senha', 'password', 'current-password') +
-      '<button type="button" id="pl-entrar" style="' + ESTILO_BOTAO + '">Entrar</button>' +
-      '<button type="button" id="pl-esqueci" style="' + ESTILO_LINK + '">Esqueci a senha</button>';
-    document.getElementById('pl-entrar').onclick = entrar;
+  var FORMULARIO = '<form class="pl-form" id="pl-form" novalidate>' +
+    campo('pl-email', 'E-mail', 'email', 'username') +
+    campo('pl-senha', 'Senha', 'password', 'current-password') +
+    '<button type="submit" class="pz-btn primario" id="pl-entrar">Entrar</button>' +
+    '<button type="button" class="pl-link" id="pl-esqueci">Esqueci a senha</button></form>';
+
+  function ligarFormulario() {
+    document.getElementById('pl-form').onsubmit = function (e) { e.preventDefault(); entrar(); };
     document.getElementById('pl-esqueci').onclick = esqueci;
-    document.getElementById('pl-senha').onkeydown = function (e) { if (e.key === 'Enter') entrar(); };
+  }
+
+  // Tela de entrada: o formulário fica na própria página (analise-app.js chama quando não há sessão)
+  window.painelLoginEm = function (el) {
+    if (!el) return;
+    fechar();
+    el.innerHTML = FORMULARIO + '<p class="pl-msg" id="pl-msg" role="status"></p>';
+    ligarFormulario();
+  };
+
+  function abrirLogin(avisoInicial) {
+    if (document.querySelector('#pz-entrar #pl-form')) { // a tela de entrada já está aberta
+      if (avisoInicial) aviso(avisoInicial, true);
+      document.getElementById('pl-email').focus();
+      return;
+    }
+    abrir('Entrar no painel').innerHTML = (avisoInicial ? '<p class="sx-hint" style="margin-bottom:12px">' + avisoInicial + '</p>' : '') + FORMULARIO;
+    ligarFormulario();
+    document.getElementById('pl-email').focus();
   }
 
   function entrar() {
@@ -121,7 +135,7 @@
     aviso('Entrando...', false);
     c.auth.signInWithPassword({ email: email, password: senha }).then(function (r) {
       if (senhaEl) senhaEl.value = '';
-      if (r.error) return aviso('Não entrou: ' + r.error.message, true);
+      if (r.error) return aviso(/invalid login credentials/i.test(r.error.message) ? 'E-mail ou senha incorretos.' : 'Não entrou: ' + r.error.message, true);
       atualizarBotao();
       fechar();
     });
@@ -141,8 +155,8 @@
   // Chega aqui quando a pessoa abre o link de recuperação do e-mail
   function novaSenha() {
     var corpo = abrir('Defina sua nova senha');
-    corpo.innerHTML = campo('pl-nova', 'Nova senha (mínimo 8 caracteres)', 'password', 'new-password') +
-      '<button type="button" id="pl-salvar" style="' + ESTILO_BOTAO + '">Salvar senha</button>';
+    corpo.innerHTML = '<div class="pl-form">' + campo('pl-nova', 'Nova senha (mínimo 8 caracteres)', 'password', 'new-password') +
+      '<button type="button" class="pz-btn primario" id="pl-salvar">Salvar senha</button></div>';
     document.getElementById('pl-salvar').onclick = function () {
       var el = document.getElementById('pl-nova');
       var nova = el ? el.value : '';
@@ -164,17 +178,21 @@
   }
 
   function criarBotao() {
+    var lugar = document.getElementById('lado-conta');
+    if (!lugar) return;
     botao = document.createElement('button');
     botao.type = 'button';
     botao.id = 'painel-login-botao';
-    botao.textContent = 'Entrar';
-    botao.setAttribute('style', 'position:fixed;left:12px;bottom:12px;z-index:5500;padding:8px 12px;border:1px solid #cfd4dc;border-radius:999px;background:#fff;color:#111827;font:inherit;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12);');
     botao.onclick = function () {
       if (botao.getAttribute('data-logado') === '1') sair(); else abrirLogin('');
     };
-    document.body.appendChild(botao);
+    lugar.appendChild(botao);
     atualizarBotao();
   }
+
+  // A tela de entrada pode ter sido desenhada antes deste arquivo carregar: o formulário entra agora
+  var espera = document.getElementById('pz-entrar');
+  if (espera && !espera.firstChild) window.painelLoginEm(espera);
 
   sb(); // cria o cliente cedo, para tratar o link de recuperação de senha que volta na URL
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', criarBotao);

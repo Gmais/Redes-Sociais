@@ -11,7 +11,8 @@ const PZ = {
   orgsCarregadas: false,
   org: null,
   empresa: 'academia',
-  sub: {},
+  secao: 'publicar',   // o que está aberto: seção do menu ou tela da análise (vale para todas as empresas)
+  analise: 'visao',    // última tela da análise aberta
   periodo: { tipo: '30', ini: '', fim: '' },
   metrica: 'alcance',
   filtroPub: { tipo: '', ordem: 'data' },
@@ -26,20 +27,29 @@ const PZ = {
 
 const PZ_CHAVE_ORG = 'an_org_ativa';
 const PZ_EMPRESAS = [
-  { id: 'academia', nome: 'Academia', cor: '#FF5A36', ini: 'A' },
-  { id: 'sorveteria', nome: 'Sorveteria', cor: '#F5B400', ini: 'S' },
-  { id: 'gympulse', nome: 'GympulsePro', cor: '#6D4AFF', ini: 'G' }
+  { id: 'academia', nome: 'Academia', cor: '#D43400', ini: 'A' },
+  { id: 'sorveteria', nome: 'Sorveteria', cor: '#00719A', ini: 'S' },
+  { id: 'gympulse', nome: 'GympulsePro', cor: '#8A6800', ini: 'G' }
 ];
+// Menu principal: [seção, ícone, nome]
+const PZ_MENU = [
+  ['publicar', 'enviar', 'Publicar'], ['calendario', 'calendario', 'Calendário'], ['historico', 'historico', 'Histórico'],
+  ['analise', 'grafico', 'Análise'], ['contas', 'ajustes', 'Configurações']
+];
+// Telas dentro da Análise
 const PZ_SUBS = [
-  ['visao', 'Visão geral'], ['publico', 'Público'], ['publicacoes', 'Análise'], ['horarios', 'Melhores horários'],
-  ['concorrentes', 'Concorrentes'], ['relatorios', 'Relatórios'], ['ia', 'Inteligência'], ['publicar', 'Publicar']
+  ['visao', 'Visão geral'], ['publicacoes', 'Publicações'], ['responder', 'Responder'], ['publico', 'Público'],
+  ['horarios', 'Melhores horários'], ['concorrentes', 'Concorrentes'], ['relatorios', 'Relatórios'], ['ia', 'Inteligência']
 ];
+const PZ_CONTEUDO = ['publicar', 'calendario', 'historico'];          // seções com o conteúdo do painel (index.html)
+const PZ_COM_PERIODO = ['visao', 'publico', 'horarios', 'ia'];             // telas que mudam com o período
 const PZ_NIVEL = { viewer: 0, editor: 1, admin: 2, owner: 3 };
 // Destinos antigos (botões de ação das telas) para as abas atuais.
 const PZ_ALIAS_SUB = { conexoes: 'contas', resumo: 'visao' };
 
 const pzEmpresaAtual = () => PZ_EMPRESAS.find((e) => e.id === PZ.empresa) || PZ_EMPRESAS[0];
-const pzSubAtual = () => PZ.sub[PZ.empresa] || 'visao';
+const pzSubAtual = () => PZ.secao;
+const pzMenuDe = (sub) => (PZ_SUBS.some((s) => s[0] === sub) ? 'analise' : sub);
 
 function pzEsc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -49,8 +59,8 @@ function pzAviso(tipo, titulo, texto) {
   return `<div class="pz-aviso ${tipo}"><div><b>${pzEsc(titulo)}</b>${pzEsc(texto)}</div></div>`;
 }
 
-function pzVazio(ico, titulo, texto, acao) {
-  return `<div class="pz-vazio"><div class="pz-vazio-ico" aria-hidden="true">${ico}</div><h3>${pzEsc(titulo)}</h3><p>${pzEsc(texto)}</p>${acao || ''}</div>`;
+function pzVazio(icone, titulo, texto, acao) {
+  return `<div class="pz-vazio"><div class="pz-vazio-ico">${ic(icone)}</div><h3>${pzEsc(titulo)}</h3><p>${pzEsc(texto)}</p>${acao || ''}</div>`;
 }
 
 let pzToastTimer = null;
@@ -152,13 +162,6 @@ function pzContaDaEmpresa(dados, id) {
   return escolhida ? escolhida.id : (ig[0] ? ig[0].id : '');
 }
 const pzNomeConta = (c) => (c.username ? '@' + c.username : (c.display_name || c.external_id || 'conta'));
-// Última sincronização entre todas as contas (para o indicador do cabeçalho).
-function pzUltimaSincronizacao() {
-  const hit = PZ.cache['contas:' + PZ.org];
-  if (!hit || !hit.v.dados) return null;
-  const datas = (hit.v.dados.accounts || []).map((c) => c.last_synced_at).filter(Boolean).map((d) => Date.parse(d));
-  return datas.length ? new Date(Math.max(...datas)).toISOString() : null;
-}
 
 // ── Sessão e organizações ────────────────────────────────────────────────────
 async function pzIniciar() {
@@ -228,15 +231,21 @@ async function pzSair() {
   pzRender();
 }
 
-// ── Abas de empresa: análise e conteúdo na mesma página, sem troca de modo ──
-// Ao abrir uma empresa, o bloco da análise e o conteúdo ficam visíveis juntos; a análise carrega aqui.
+// ── Empresa aberta ──────────────────────────────────────────────────────────
+// Trocar de empresa mantém a seção em que a pessoa está.
 function pzAplicarEmpresa(tab) {
   if (!PZ_EMPRESAS.some((e) => e.id === tab)) return;
+  if (tab !== PZ.empresa) window.scrollTo?.(0, 0);
   PZ.empresa = tab;
-  document.getElementById('p-' + tab)?.classList.add('on');
-  document.getElementById('pa-' + tab)?.classList.add('on');
+  PZ_EMPRESAS.forEach((e) => document.getElementById('pa-' + e.id)?.classList.toggle('on', e.id === tab));
+  pzGuardarLugar();
   if (!PZ.sb) pzIniciar();
   else pzRender();
+}
+
+// Empresa e seção abertas, para voltar ao mesmo lugar quando a página recarrega nesta aba do navegador.
+function pzGuardarLugar() {
+  try { sessionStorage.setItem('pz_lugar', JSON.stringify({ empresa: PZ.empresa, secao: PZ.secao })); } catch (e) { /* vale só até recarregar */ }
 }
 
 // ── Casca da análise dentro da aba da empresa ────────────────────────────────
@@ -252,27 +261,37 @@ function pzTela(html) {
   if (el) el.innerHTML = html;
 }
 
-// Publicar: o conteúdo da empresa (calendário, posts e Modo Automático) fica guardado em #pz-guarda
-// e só entra na tela dentro da subaba Publicar. Antes de cada desenho da análise, volta para a guarda.
+// Publicar e Histórico: o conteúdo fica guardado em #pz-guarda e só entra na tela na seção dele.
+// Antes de cada desenho, volta para a guarda (trocar o innerHTML com ele dentro apagaria tudo).
 function pzGuardarConteudo() {
   const guarda = document.getElementById('pz-guarda');
   if (!guarda) return;
-  const filtro = document.getElementById('pz-filtro-conteudo');
-  if (filtro && filtro.parentElement !== guarda) guarda.appendChild(filtro);
-  PZ_EMPRESAS.forEach((e) => {
-    const c = document.getElementById('p-' + e.id);
-    if (!c) return;
-    if (c.parentElement !== guarda) guarda.appendChild(c);
-    c.classList.remove('on');
+  ['pz-filtro-conteudo', 'p-historico'].concat(PZ_EMPRESAS.map((e) => 'p-' + e.id)).forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.parentElement !== guarda) guarda.appendChild(el);
+    if (id !== 'pz-filtro-conteudo') el.classList.remove('on');
   });
 }
 
-function pzMostrarConteudo(slot) {
+// Leva para a tela o que estava guardado: os botões na linha do título e o conteúdo da seção no corpo.
+function pzMostrarConteudo(sec) {
+  const raiz = document.getElementById('pa-' + PZ.empresa);
+  const slot = raiz && raiz.querySelector ? raiz.querySelector('.pz-publicar-slot') : null;
   if (!slot) return;
-  const filtro = document.getElementById('pz-filtro-conteudo');
-  if (filtro) slot.appendChild(filtro);
-  const c = document.getElementById('p-' + PZ.empresa);
-  if (c) { slot.appendChild(c); c.classList.add('on'); }
+  const acoes = raiz.querySelector('.pz-acoes-slot');
+  const botoes = document.getElementById('pz-filtro-conteudo');
+  if (acoes && botoes) acoes.appendChild(botoes);
+  if (sec === 'calendario') {
+    slot.innerHTML = '<div id="cal-body"></div>';
+    renderCalendar();
+    return;
+  }
+  const c = document.getElementById(sec === 'historico' ? 'p-historico' : 'p-' + PZ.empresa);
+  if (!c) return;
+  slot.appendChild(c);
+  c.classList.add('on');
+  if (sec === 'historico') buildHist();
 }
 
 function pzSkeletonHtml() {
@@ -282,39 +301,56 @@ function pzSkeletonHtml() {
 function pzRender() {
   if (!document.getElementById('pa-' + PZ.empresa)) return;
   pzDestruirGraficos();
+  pzDesenharMenu();
+  if (document.body.classList) document.body.classList.toggle('sem-login', PZ.iniciado && !PZ.sessao);
   if (!PZ.iniciado) { pzTela(pzSkeletonHtml()); return; }
-  if (!PZ.sessao) { pzTela(pzHtmlLogin()); return; }
+  if (!PZ.sessao) {
+    pzTela(pzHtmlLogin());
+    if (window.painelLoginEm) window.painelLoginEm(document.getElementById('pz-entrar'));
+    return;
+  }
   if (!PZ.orgsCarregadas) { pzTela(pzSkeletonHtml()); return; }
   if (!PZ.orgs.length) { pzTela(pzHtmlSemOrg()); return; }
   const emp = pzEmpresaAtual();
   const sub = pzSubAtual();
-  if (sub === 'publicar') {
-    pzTela(`<div class="pz" style="--c:${emp.cor}">${pzHtmlBarra(emp)}<div id="pz-publicar-conta"></div><div class="pz-publicar-slot"></div></div>`);
-    pzMostrarConteudo(document.querySelector('#pa-' + PZ.empresa + ' .pz-publicar-slot'));
-    pzSeletorPublicar(emp, ++PZ.token);
-    return;
-  }
-  pzTela(`<div class="pz" style="--c:${emp.cor}">
-    ${pzHtmlBarra(emp)}
-    <div id="pz-pagina"></div>
-  </div>`);
-  pzDesenharEmpresa(emp.id, ++PZ.token, sub);
+  const doPainel = PZ_CONTEUDO.includes(sub);
+  pzTela(`<div class="pz">${pzHtmlBarra(emp)}${doPainel ? '<div class="pz-publicar-slot"></div>' : '<div id="pz-pagina"></div>'}</div>`);
+  // No celular as abas rolam para o lado: a aberta precisa aparecer
+  const aba = document.querySelector('.pz-sub .on');
+  if (aba) aba.parentElement.scrollLeft = aba.offsetLeft - (aba.parentElement.clientWidth - aba.offsetWidth) / 2;
+  const tok = ++PZ.token;
+  pzSeletorConta(emp, tok);
+  if (doPainel) pzMostrarConteudo(sub);
+  else pzDesenharEmpresa(emp.id, tok, sub);
 }
 
-// Barra da empresa: as abas da análise e o período, numa linha só, sem cabeçalho separado.
+// Menu das seções: o mesmo no computador (lateral) e no celular (embaixo).
+function pzDesenharMenu() {
+  const el = document.getElementById('menu');
+  if (!el) return;
+  const atual = pzMenuDe(pzSubAtual());
+  el.innerHTML = PZ_MENU.map(([v, icone, nome]) =>
+    `<button type="button" class="${atual === v ? 'on' : ''}"${atual === v ? ' aria-current="page"' : ''} onclick="pzSubir('${v}')">${ic(icone)}<span>${nome}</span></button>`).join('');
+}
+
+// Linha do título: seção, conta e as ações dela. Na Análise, as telas ficam em abas logo abaixo.
 function pzHtmlBarra(emp) {
   const sub = pzSubAtual();
-  const nav = `<nav class="pz-sub" aria-label="Seções de ${pzEsc(emp.nome)}" role="tablist">${PZ_SUBS.map(([v, t]) =>
-    `<button type="button" role="tab" aria-selected="${sub === v}" class="${sub === v ? 'on' : ''}" onclick="pzSubir('${v}')">${t}</button>`).join('')}</nav>`;
+  const menu = PZ_MENU.find((m) => m[0] === pzMenuDe(sub));
+  const topo = (dir, abaixo = '') => `<div class="pz-barra"><h1>${menu[2]}</h1><div id="pz-conta"></div><div class="pz-barra-dir">${dir}</div></div>${abaixo}`;
+  if (menu[0] === 'publicar') return topo('<div class="pz-acoes-slot"></div>');
+  if (menu[0] !== 'analise') return topo('');
+  const nav = `<nav class="pz-sub" aria-label="Telas da análise">${PZ_SUBS.map(([v, t]) =>
+    `<button type="button" class="${sub === v ? 'on' : ''}"${sub === v ? ' aria-current="page"' : ''} onclick="pzSubir('${v}')">${t}</button>`).join('')}</nav>`;
+  if (!PZ_COM_PERIODO.includes(sub)) return topo('', nav);
   const seg = [['7', '7 dias'], ['30', '30 dias'], ['90', '90 dias'], ['custom', 'Outro']]
     .map(([v, t]) => `<button type="button" class="${PZ.periodo.tipo === v ? 'on' : ''}" onclick="pzPeriodoSet('${v}')" aria-pressed="${PZ.periodo.tipo === v}">${t}</button>`).join('');
   const datas = PZ.periodo.tipo === 'custom'
-    ? `<input type="date" class="pz-campo pequeno" id="pz-ini" value="${pzEsc(PZ.periodo.ini)}" aria-label="Data inicial">
-       <input type="date" class="pz-campo pequeno" id="pz-fim" value="${pzEsc(PZ.periodo.fim)}" aria-label="Data final">
-       <button type="button" class="pz-btn primario sm" onclick="pzAplicarPeriodo()">Aplicar</button>`
+    ? `<input type="date" class="pz-campo" id="pz-ini" value="${pzEsc(PZ.periodo.ini)}" aria-label="Data inicial">
+       <input type="date" class="pz-campo" id="pz-fim" value="${pzEsc(PZ.periodo.fim)}" aria-label="Data final">
+       <button type="button" class="pz-btn primario" onclick="pzAplicarPeriodo()">Aplicar</button>`
     : '';
-  if (sub === 'publicar') return `<div class="pz-barra">${nav}</div>`;
-  return `<div class="pz-barra">${nav}<div class="pz-barra-dir"><div class="pz-seg" role="group" aria-label="Período da análise">${seg}</div>${datas}</div></div>`;
+  return topo(`${datas}<div class="pz-seg" role="group" aria-label="Período da análise">${seg}</div>`, nav);
 }
 
 function pzPeriodoSet(tipo) {
@@ -339,10 +375,21 @@ function pzAplicarPeriodo() {
   pzRender();
 }
 
-// Troca de aba interna. Os destinos antigos (botões das telas) são convertidos.
+// Troca de seção ou de tela da análise. Os destinos antigos (botões das telas) são convertidos.
 function pzSubir(sub) {
-  PZ.sub[PZ.empresa] = PZ_ALIAS_SUB[sub] || sub;
+  const destino = PZ_ALIAS_SUB[sub] || sub;
+  if (destino === 'analise') PZ.secao = PZ.analise;
+  else PZ.secao = destino;
+  if (PZ_SUBS.some((s) => s[0] === PZ.secao)) PZ.analise = PZ.secao;
+  pzGuardarLugar();
   pzRender();
+  window.scrollTo?.(0, 0);
+}
+
+// Abre uma seção de uma empresa (usado pelos atalhos do painel: ir para um post, calendário...)
+function pzAbrir(empresa, sub) {
+  PZ.secao = sub;
+  if (empresa === PZ.empresa) { pzGuardarLugar(); pzRender(); } else go(empresa);
 }
 const pzIr = (destino) => pzSubir(destino);
 
@@ -383,13 +430,13 @@ function pzOpcoes(extra = {}) {
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: '#0F1222', titleColor: '#fff', bodyColor: '#E7E9F2', padding: 12, cornerRadius: 12, displayColors: false,
+        backgroundColor: '#14161C', titleColor: '#fff', bodyColor: '#E2E4EA', padding: 12, cornerRadius: 10, displayColors: false,
         callbacks: { label: (c) => ' ' + Number(c.parsed.y ?? c.parsed.x).toLocaleString('pt-BR') + (extra.sufixo || '') }
       }
     },
     scales: {
-      x: { grid: { display: false }, ticks: { color: '#8A90AB', maxTicksLimit: 8, autoSkip: true } },
-      y: { beginAtZero: extra.zero !== false, grid: { color: 'rgba(15,18,34,.06)' }, border: { display: false }, ticks: { color: '#8A90AB', callback: (v) => Number(v).toLocaleString('pt-BR') } }
+      x: { grid: { display: false }, border: { color: '#C9CDD6' }, ticks: { color: '#636977', maxTicksLimit: 8, autoSkip: true, maxRotation: 0 } },
+      y: { beginAtZero: extra.zero !== false, grid: { color: '#ECEEF2' }, border: { display: false }, ticks: { color: '#636977', maxTicksLimit: 6, callback: (v) => Number(v).toLocaleString('pt-BR') } }
     }
   };
   if (extra.horizontal) base.indexAxis = 'y';
@@ -399,24 +446,25 @@ function pzOpcoes(extra = {}) {
 // ── Telas de entrada (dentro do painel da empresa) ───────────────────────────
 function pzHtmlLogin() {
   return `<div class="pz"><div class="pz-login"><div class="pz-login-card">
-      <div class="pz-login-logo" aria-hidden="true">A</div>
-      <h1>Entre para ver a análise</h1>
-      <p>Use o botão <b>Entrar</b> no canto inferior esquerdo da tela.</p>
+      <div class="pz-login-logo" aria-hidden="true">P</div>
+      <h1>Entre no painel</h1>
+      <p>Programe os posts e acompanhe os resultados das suas empresas.</p>
+      <div id="pz-entrar"></div>
     </div></div></div>`;
 }
 
 function pzHtmlSemOrg() {
   return `<div class="pz"><div class="pz-login"><div class="pz-login-card">
-      <div class="pz-login-logo" aria-hidden="true">A</div>
+      <div class="pz-login-logo" aria-hidden="true">P</div>
       <h1>Crie a organização</h1>
-      <p>Uma organização reúne as empresas e as contas. Você pode criar uma e convidar quem precisar depois.</p>
+      <p>Uma organização reúne as empresas e as contas. Você pode convidar quem precisar depois.</p>
       <form class="pz-form" onsubmit="pzCriarOrg(event)">
         <label class="pz-rotulo">Nome da organização
-          <input class="pz-campo" type="text" id="pz-org-nome" required minlength="2" maxlength="120" placeholder="Ex.: Grupo Gilson">
+          <input class="pz-campo" type="text" id="pz-org-nome" required minlength="2" maxlength="120" placeholder="Ex.: Minhas empresas">
         </label>
         <button class="pz-btn primario" type="submit">Criar organização</button>
       </form>
-      <div class="pz-login-nota"><button type="button" class="pz-btn fantasma sm" onclick="pzSair()">Sair</button></div>
+      <div class="pz-login-nota"><button type="button" class="pz-btn sm" onclick="pzSair()">Sair</button></div>
     </div></div></div>`;
 }
 
@@ -424,7 +472,7 @@ function pzHtmlSemOrg() {
 function anRender() { pzRender(); }
 function anContaIniciar() { return pzIniciar(); }
 
-// Volta da Meta (?analise=conectada|erro) ou do link de e-mail (?analise=1): abre a Academia em Análise, em Contas.
+// Volta da Meta (?analise=conectada|erro) ou do link de e-mail (?analise=1): abre as Configurações da Academia.
 (function pzRetorno() {
   const p = new URLSearchParams(location.search);
   if (!p.has('analise')) return;
@@ -438,10 +486,8 @@ function anContaIniciar() { return pzIniciar(); }
     instagram: 'O Instagram não concluiu a conexão. Tente de novo em instantes.'
   };
   const finalizar = () => {
-    PZ.empresa = 'academia';
-    PZ.sub.academia = 'contas';
-    const botao = document.querySelector('.tab[data-p="academia"]');
-    if (botao && typeof go === 'function') go('academia', botao);
+    PZ.secao = 'contas';
+    if (typeof go === 'function') go('academia');
     if (p.get('analise') === 'conectada' && p.get('tipo') === 'ig') {
       pzToast('Conta do Instagram conectada pelo login direto.');
     } else if (p.get('analise') === 'conectada') {
@@ -456,5 +502,12 @@ function anContaIniciar() { return pzIniciar(); }
   else finalizar();
 })();
 
-// Abertura da página: a aba ativa é uma empresa, então a análise dela carrega junto com o conteúdo (sem passar por go()).
-pzAplicarEmpresa(document.body.dataset.tab || 'academia');
+// Abertura da página: volta à empresa e à seção em que a pessoa estava nesta aba do navegador; senão, Publicar.
+(function pzAbertura() {
+  let lugar = {};
+  try { lugar = JSON.parse(sessionStorage.getItem('pz_lugar') || '{}') || {}; } catch (e) { /* começa do início */ }
+  const secoes = PZ_MENU.map((m) => m[0]).concat(PZ_SUBS.map((s) => s[0])).filter((s) => s !== 'analise');
+  if (secoes.includes(lugar.secao)) PZ.secao = lugar.secao;
+  if (PZ_SUBS.some((s) => s[0] === PZ.secao)) PZ.analise = PZ.secao;
+  go(PZ_EMPRESAS.some((e) => e.id === lugar.empresa) ? lugar.empresa : 'academia');
+})();
