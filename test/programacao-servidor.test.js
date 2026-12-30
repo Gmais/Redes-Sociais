@@ -23,7 +23,7 @@ function criarBanco(estado = {}, respostasZernio = []) {
     const metodo = opts.method || 'GET';
     const corpo = opts.body ? JSON.parse(opts.body) : undefined;
     if (url.startsWith(ZERNIO)) {
-      zernio.push({ headers: opts.headers, corpo });
+      zernio.push({ headers: opts.headers, corpo, metodo, url });
       const r = respostasZernio.length ? respostasZernio.shift() : { status: 200, body: { post: { _id: 'zp' + (++n) } } };
       return resposta(r.status, JSON.stringify(r.body));
     }
@@ -513,6 +513,73 @@ const Programacao_AVISO = require('../programacao.js').AVISO_REPETIDO;
   const man = await S.agendarNaZernio({ empresa: 'sorveteria', card: { date: '2026-11-23', time: '10h00', format: 'Story' }, imagem: MORTA, env: ENV, f: comRede(b3).f, agora: DOMINGO });
   assert.strictEqual(man.status, 'error');
   assert.ok(/venceu na Zernio/.test(man.errorMsg));
+}
+
+// Pausa: pausar só impedia criar post novo, e o que já estava agendado saía (a "Barca 2" de 30/12/2026).
+{
+  const card = (date) => ({ date, time: '09h00', format: 'Story', title: 'Barca', texto: '' });
+  const AGENDADO = { status: 'sent', postId: 'p1', scheduledFor: '2026-11-23T12:00:00.000Z' };
+  const montar = (r, pub, respostas, data = '2026-11-23') => criarBanco(Object.assign(PROG(regra(Object.assign({ gerados: { [data]: ID } }, r))), {
+    edits: { [ID]: card(data) }, images: { [ID]: { status: 'ok', zernioUrl: VARIANTE.imagem } }, published: pub ? { [ID]: pub } : {}
+  }), respostas);
+  const rodar = (banco, agora = DOMINGO) => S.gerarEAgendar({ env: ENV, f: banco.f, agora, pausa: 0 });
+  const chamadas = (banco) => banco.zernio.map((z) => z.metodo + ' ' + z.url.replace(ZERNIO, ''));
+
+  // Já agendado: cancela na Zernio, mantém o card e não agenda de novo
+  for (const pausa of [{ ativa: false }, { pausadaAte: '2026-12-07' }]) {
+    const banco = montar(pausa, AGENDADO);
+    const r = await rodar(banco);
+    assert.deepStrictEqual(chamadas(banco), ['DELETE /p1'], JSON.stringify(pausa));
+    assert.strictEqual(banco.linhas.published[ID].status, 'pausado');
+    assert.ok(!banco.linhas.published[ID].postId && banco.linhas.edits[ID] && !(banco.linhas.deleted || []).includes(ID), 'o card fica');
+    assert.strictEqual(r.pausados, 1);
+    await rodar(banco);
+    assert.strictEqual(banco.zernio.length, 1, 'segunda execução não faz nada');
+  }
+  // A Zernio não cancelou: continua agendado, com o motivo, e a próxima execução tenta de novo
+  {
+    const banco = montar({ ativa: false }, AGENDADO, [{ status: 500, body: { error: 'fora do ar' } }]);
+    assert.strictEqual((await rodar(banco)).erros, 1);
+    assert.strictEqual(banco.linhas.published[ID].status, 'sent');
+    assert.ok(/fora do ar/.test(banco.linhas.published[ID].cancelErro));
+    await rodar(banco);
+    assert.strictEqual(banco.linhas.published[ID].status, 'pausado');
+  }
+  // Ainda sem agendamento: não agenda
+  {
+    const banco = montar({ ativa: false }, null);
+    await rodar(banco);
+    assert.deepStrictEqual(chamadas(banco), []);
+  }
+  // Data de volta: o post do dia da volta sai normalmente
+  {
+    const banco = montar({ pausadaAte: '2026-11-23' }, AGENDADO);
+    await rodar(banco);
+    assert.deepStrictEqual(chamadas(banco), []);
+    assert.strictEqual(banco.linhas.published[ID].status, 'sent');
+  }
+  // Retomada antes da hora: o mesmo card volta a ser agendado
+  {
+    const banco = montar({}, { status: 'pausado', pausadoEm: '2026-11-20T00:00:00.000Z' });
+    await rodar(banco);
+    assert.deepStrictEqual(chamadas(banco), ['POST ']);
+    assert.strictEqual(banco.linhas.published[ID].status, 'sent');
+  }
+  // Atrasado, preso na Zernio com a conta desconectada: cancela. Já publicado: não mexe.
+  const TERCA = Date.parse('2026-11-24T11:30:00Z');
+  for (const [ig, esperado, status] of [['pending', ['GET /p1', 'DELETE /p1'], 'pausado'], ['published', ['GET /p1'], 'error']]) {
+    const banco = montar({ ativa: false }, Object.assign({}, AGENDADO, { status: 'error', timedOut: true }),
+      [{ status: 200, body: { post: { platforms: [{ platform: 'instagram', status: ig }] } } }, { status: 200, body: {} }]);
+    await rodar(banco, TERCA);
+    assert.deepStrictEqual(chamadas(banco), esperado, ig);
+    assert.strictEqual(banco.linhas.published[ID].status, status);
+  }
+  // Recusado porque a conta caiu: o robô tenta de novo no dia seguinte, sem ninguém clicar
+  {
+    const banco = montar({}, { status: 'error', errorMsg: 'Zernio recusou: Account 1 (instagram "x") is disconnected and cannot be posted to.' });
+    await rodar(banco);
+    assert.strictEqual(banco.linhas.published[ID].status, 'sent');
+  }
 }
 
 console.log('programacao-servidor: ok');

@@ -85,8 +85,11 @@
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('status ' + r.status))))
       .then((d) => {
         if (!d || !d.profiles) return false;
+        const antes = problemas;
         problemas = contasComProblema(d.profiles);
         desenhar();
+        // Conta que voltou: os posts da programação recusados enquanto ela estava fora entram na fila de novo
+        if (antes.some((c) => !contaCaida(c.id)) && typeof progAgendarPendentes === 'function') progAgendarPendentes();
         return true;
       })
       .catch(() => false)
@@ -94,6 +97,8 @@
     return consultando;
   }
 
+  const contaCaida = (id) => problemas.some((c) => c.id === id);
+  api.contaCaida = contaCaida;
   api.conferir = conferir;
   api.jaReconectei = async function (botao) {
     botao.disabled = true;

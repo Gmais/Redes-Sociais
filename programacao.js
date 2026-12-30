@@ -8,6 +8,9 @@
 (function (raiz) {
   'use strict';
 
+  // Recusa por conta desconectada: no navegador, conexoes.js já carregou antes; no servidor e nos testes, entra aqui.
+  const Conexoes = raiz.Conexoes || require('./conexoes.js');
+
   // Prefixos dos IDs de card, lidos pela restauração do painel (ac = Academia, so = Sorveteria, gy = GympulsePro)
   const PREFIXO = { academia: 'ac', sorveteria: 'so', gympulse: 'gy' };
 
@@ -95,6 +98,27 @@
     return lista[indice % lista.length];
   }
 
+  // Programação pausada nesta data? Pausa sem data de volta (ativa: false) vale sempre. Com "pausadaAte"
+  // (o dia em que ela volta), vale até a véspera: a programação volta sozinha, sem ninguém religar.
+  function pausadaEm(regra, dataIso) {
+    if (!regra) return false;
+    if (regra.ativa === false) return true;
+    return !!regra.pausadaAte && String(dataIso || '') < regra.pausadaAte;
+  }
+
+  // O que a pausa precisa segurar na Zernio. Pausar só impedia criar post novo, e o que já estava agendado saía.
+  // 'agendado': ainda vai sair. 'atrasado': passou da hora sem confirmação; com a conta desconectada, a Zernio
+  // guarda o post por 7 dias e solta sozinha quando ela volta (quem chama confere antes se ele já saiu).
+  const RETIDO_MS = 7 * 24 * 3600000;
+  function precisaSegurar(regra, card, pub, agoraMs) {
+    if (!card || !pub || !pub.postId || !pausadaEm(regra, card.date)) return '';
+    const hora = Date.parse(pub.scheduledFor || '');
+    if (!hora) return '';
+    if (hora > agoraMs) return pub.status === 'sent' ? 'agendado' : '';
+    const semConfirmar = pub.status === 'sent' || (pub.status === 'error' && pub.timedOut === true);
+    return semConfirmar && hora > agoraMs - RETIDO_MS ? 'atrasado' : '';
+  }
+
   // Quais posts criar para uma regra nas próximas datas. Não repete data já gerada.
   // O contador "proximo" guarda a posição da próxima opção, e continua de uma geração para a outra.
   // Devolve a regra atualizada (gerados e proximo) e a lista de posts novos.
@@ -138,6 +162,7 @@
     for (const data of proximasDatas(hojeIso, dias)) {
       if (!(r.dias || []).includes(diaSemana(data))) continue;
       if (r.inicio && data < r.inicio) continue; // só gera a partir da data de início, se houver
+      if (pausadaEm(r, data)) continue;
       // Opção fixada no dia da semana tem prioridade nesse dia. Sem fixa, entra o rodízio das livres.
       const dia = diaSemana(data);
       const fixadas = r.variantes.filter((v) => v.dia === dia);
@@ -209,10 +234,12 @@
     return !!(pub && pub.status === 'error' && /already scheduled|posted to this account|recusa repetido/i.test(pub.errorMsg || ''));
   }
 
-  // Pode ser enviada de novo: recusa de repetido, ou erro em card cuja imagem foi trocada depois
+  // Pode ser enviada de novo: recusa de repetido ou por conta desconectada, post segurado por uma pausa, ou erro em card cuja imagem foi trocada depois
   // (reagendar: true, gravado pelo painel ao trocar a imagem da opção na programação).
   function tentarDeNovo(pub) {
-    return recusaRepetido(pub) || !!(pub && pub.status === 'error' && pub.reagendar === true);
+    if (!pub) return false;
+    if (pub.status === 'pausado') return true;
+    return recusaRepetido(pub) || (pub.status === 'error' && (pub.reagendar === true || Conexoes.erroDeConta(pub.errorMsg)));
   }
 
   // Esta publicação ainda prende o conteúdo na Zernio? (agendada, ou publicada há menos de 24h)
@@ -226,7 +253,7 @@
     PREFIXO, iso, deslocar, diaSemana, pascoa, feriadosNacionais, ehFeriado,
     proximasDatas, escolherPelaOrdem, planejarRegra, dataHoraMs,
     JANELA_REPETIDO_MS, AVISO_REPETIDO, assinaturaConteudo, recusaRepetido, tentarDeNovo, conteudoEmUso, cardDaEmpresa, comImagemSeHouver,
-    regraDoCard, cardAindaNaoSaiu
+    regraDoCard, cardAindaNaoSaiu, pausadaEm, precisaSegurar
   };
   raiz.Programacao = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -194,4 +194,19 @@ const tresOpcoes = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
   assert.ok(!P.cardAindaNaoSaiu(card('2026-12-01', '10h00'), undefined, agora), 'dia que já passou fica');
 }
 
+// Pausa com data de volta: não cria nada até a véspera, e cria a partir do dia da volta sem ninguém religar
+{
+  const P = require('../programacao.js');
+  const base = { id: 'x', nome: 'Promo', empresa: 'sorveteria', dias: [1, 2, 3], hora: '10:00', ativa: true, gerados: {}, proximo: 0, variantes: [{ id: 'a', imagem: 'u' }] };
+  const datas = (extra) => P.planejarRegra(Object.assign({}, base, extra), '2027-02-01', 7, []).novos.map((n) => n.data);
+  assert.deepStrictEqual(datas({}), ['2027-02-01', '2027-02-02', '2027-02-03']);
+  assert.deepStrictEqual(datas({ pausadaAte: '2027-02-03' }), ['2027-02-03']);
+  assert.deepStrictEqual(datas({ pausadaAte: '2027-03-01' }), []);
+  assert.deepStrictEqual(datas({ pausadaAte: '2027-01-15' }), ['2027-02-01', '2027-02-02', '2027-02-03'], 'volta que já passou não pausa');
+  assert.strictEqual(P.pausadaEm({ ativa: false }, '2030-01-01'), true);
+  assert.strictEqual(P.pausadaEm({ ativa: true, pausadaAte: '2027-02-03' }, '2027-02-03'), false, 'no dia da volta já sai');
+  // Programações antigas não têm o campo "ativa": valem como ativas, como na lista do painel
+  assert.strictEqual(P.pausadaEm({}, '2027-02-03'), false);
+}
+
 console.log('programacao: ok');

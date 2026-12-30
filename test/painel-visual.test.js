@@ -34,14 +34,15 @@ confere('janelas com fundo próprio', () => {
 
 confere('situação de cada post', () => {
   const c = {
-    pub: {}, feitos: {}, imagens: {},
+    pub: {}, feitos: {}, imagens: {}, pausados: {},
+    regraPausadaDoCard: (i) => (c.pausados[i.id] ? {} : null),
     getPublishData: (id) => c.pub[id], done: (id) => !!c.feitos[id], hasValidImage: (id) => !!c.imagens[id],
     todayBR: () => '2026-12-27', isScheduledFuture: (p) => !!p && p.status === 'sent' && p.futuro === true
   };
   vm.createContext(c);
   vm.runInContext(trecho(html, 'const SITUACOES = {', '\n};') + trecho(html, 'function situacaoDoCard(item){', '\n}') + ';S = SITUACOES;', c);
-  const caso = (esperado, date, { pub, feito, imagem } = {}) => {
-    c.pub.x = pub; c.feitos.x = feito; c.imagens.x = imagem;
+  const caso = (esperado, date, { pub, feito, imagem, pausado } = {}) => {
+    c.pausados.x = pausado; c.pub.x = pub; c.feitos.x = feito; c.imagens.x = imagem;
     assert.strictEqual(c.situacaoDoCard({ id: 'x', date }), esperado, esperado);
   };
   caso('semimagem', '2026-12-28');
@@ -52,6 +53,10 @@ confere('situação de cada post', () => {
   caso('falhou', '2026-12-20', { pub: { status: 'error' } });
   caso('semconfirmar', '2026-12-20', { pub: { status: 'sent' } });
   caso('naosaiu', '2026-12-20', { imagem: true });
+  // Programação pausada não aparece como falha nem como pendência; o que a pausa não conseguiu cancelar continua "Agendado"
+  caso('pausado', '2026-12-28', { imagem: true, pausado: true });
+  caso('pausado', '2026-12-28', { pausado: true, pub: { status: 'error' } });
+  caso('agendado', '2026-12-28', { pausado: true, pub: { status: 'sent', futuro: true } });
   // O calendário pinta cada grupo por uma classe do CSS
   Object.values(c.S).forEach((s) => assert.ok(css.includes('.cal-' + s.grupo), 'sem cor no calendário: ' + s.grupo));
   // Marcado à mão não conta como publicado no Histórico

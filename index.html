@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Painel de Conteúdo</title>
 <meta name="theme-color" content="#14161C">
-<meta name="build-id" content="2026-12-30-01">
+<meta name="build-id" content="2026-12-30-02">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2314161C'/%3E%3Cpath d='M9 22V10h7a4 4 0 0 1 0 8H9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
@@ -23652,16 +23652,31 @@ const SITUACOES = {
   feito:       { cor: 'ok',     icone: 'certo',     nome: 'Feito',           grupo: 'publicado', dica: 'Marcado como feito à mão' },
   falhou:      { cor: 'erro',   icone: 'alerta',    nome: 'Falhou',          grupo: 'falhou' },
   semconfirmar:{ cor: 'alerta', icone: 'alerta',    nome: 'Sem confirmação', grupo: 'falhou', dica: 'Foi enviado, mas o Instagram nunca confirmou' },
+  pausado:     { cor: '',       icone: 'pausa',     nome: 'Pausado',         grupo: 'pausado', dica: 'A programação está pausada: este post não sai' },
   naosaiu:     { cor: '',       icone: 'fechar',    nome: 'Sem registro',    grupo: 'naosaiu', dica: 'O painel não tem registro de publicação deste post' }
 };
-const PUB_GRUPOS = { falhou: 'Com falha', semimagem: 'Sem imagem', agendar: 'Falta agendar', agendado: 'Agendados', publicado: 'Publicados' };
+const PUB_GRUPOS = { falhou: 'Com falha', semimagem: 'Sem imagem', agendar: 'Falta agendar', agendado: 'Agendados', pausado: 'Pausados', publicado: 'Publicados' };
 const PUB_FILTRO = {};   // filtro escolhido em cada empresa
 let _histMeses = {};     // posts do Histórico por mês, para montar as linhas só quando o mês abre
+const horaPassou = (item) => Programacao.dataHoraMs(item.date, item.time) < Date.now();
+// Post de programação pausada: não sai e não pede ação. Devolve a programação, ou null.
+function regraPausadaDoCard(item){
+  try {
+    const dona = Programacao.regraDoCard(item.id);
+    const r = dona && PROG.regras.find(x => x.id === dona);
+    const pub = getPublishData(item.id);
+    if (!r || (pub && ['ok', 'sent', 'publishing'].includes(pub.status))) return null;
+    if (pub && pub.status === 'pausado' && horaPassou(item)) return r; // segurado pela pausa: fica assim no histórico
+    if (item.date < todayBR()) return null;
+    return Programacao.pausadaEm(r, item.date) ? r : null;
+  } catch (e) { return null; } // primeiro desenho: a programação ainda não carregou
+}
 function situacaoDoCard(item){
   const pub = getPublishData(item.id);
   if (isScheduledFuture(pub)) return 'agendado';
   if (pub && pub.status === 'ok') return 'publicado';
   if (done(item.id)) return 'feito';
+  if (regraPausadaDoCard(item)) return 'pausado';
   const passado = item.date < todayBR();
   if (pub && (pub.status === 'sent' || pub.status === 'publishing')) return passado ? 'semconfirmar' : 'confirmando';
   if (pub && pub.status === 'error') return 'falhou';
@@ -23748,6 +23763,7 @@ function publishBlockHTML(id){
   const pub = getPublishData(id);
   const found = findItem(id);
   const profile = found ? found.profile : null;
+  const pausada = found ? regraPausadaDoCard(found.item) : null;
   const quando = (iso) => iso ? ' em ' + new Date(iso).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
   const txt = (cor, icone, html) => `<div class="publish-txt ${cor}">${ic(icone)}<span>${html}</span></div>`;
   const btn = (acao, rotulo, sec) => `<button type="button" class="publish-btn${sec ? ' sec' : ''}" onclick="${acao}">${rotulo}</button>`;
@@ -23767,12 +23783,15 @@ function publishBlockHTML(id){
     html = txt('ok', 'certo', `Publicado no Instagram${quando(pub.confirmedAt || pub.publishedAt)}.${link}`)
       + btn(`openScheduleModal('${id}')`, 'Publicar de novo', true)
       + btn(`unpublishCard('${id}')`, 'Não foi publicado', true);
+  } else if (pausada) {
+    html = txt('', 'pausa', horaPassou(found.item) ? 'Pausado antes da hora. Este post não saiu.' : `Programação ${progEstadoTexto(pausada).toLowerCase()}. Este post não sai.`)
+      + btn('openProgramacao()', 'Ver programação', true);
   } else if (pub && pub.status === 'error') {
     const daConta = Conexoes.erroDeConta(pub.errorMsg);
     const hint = daConta ? '' : zernioErrorHint(pub.errorCategory);
     const motivo = daConta ? 'A conta do Instagram estava desconectada. Reconecte na Zernio antes de tentar de novo.' : escHtmlRk(pub.errorMsg || '');
     const horario = horarioParaTentar(id);
-    const destino = horario ? `Ao tentar de novo, fica agendado para <b>${fmtSched(horario)}</b>.` : 'Ao tentar de novo, o post sai na hora.';
+    const destino = horario && daConta && String(id).includes('_prog_') ? `Quando a conta voltar, ele é agendado sozinho para <b>${fmtSched(horario)}</b>.` : horario ? `Ao tentar de novo, fica agendado para <b>${fmtSched(horario)}</b>.` : 'Ao tentar de novo, o post sai na hora.';
     html = txt('erro', 'alerta', `<b>Não foi publicado.</b> ${motivo}${hint ? ' ' + escHtmlRk(hint.charAt(0).toUpperCase() + hint.slice(1)) : ''}<br>${destino}`)
       + btn(`tentarDeNovo('${id}','${profile}')`, 'Tentar de novo')
       + (pub.postId ? '' : btn(`openScheduleModal('${id}')`, 'Mudar horário', true));
@@ -25131,7 +25150,7 @@ function buildHist(){
   if (!document.getElementById('hist-lista')) {
     raiz.innerHTML = `<div class="hist-filtros">
         <input type="search" class="pz-campo" id="hist-busca" placeholder="Buscar no título ou no texto" aria-label="Buscar no histórico" oninput="buildHist()">
-        <select class="pz-campo" id="hist-sit" aria-label="Filtrar por situação" onchange="buildHist()"><option value="">Todas as situações</option><option value="publicado">Publicados ou feitos</option><option value="falhou">Com falha</option><option value="naosaiu">Sem registro de publicação</option></select>
+        <select class="pz-campo" id="hist-sit" aria-label="Filtrar por situação" onchange="buildHist()"><option value="">Todas as situações</option><option value="publicado">Publicados ou feitos</option><option value="falhou">Com falha</option><option value="pausado">Pausados</option><option value="naosaiu">Sem registro de publicação</option></select>
       </div><div id="hist-lista"></div>`;
   }
   const lista = document.getElementById('hist-lista');
@@ -26440,6 +26459,7 @@ const PROG_IMAGEM_RE = /^https:\/\/\S+\.(jpe?g|png|webp)(\?\S*)?$/i;
 let PROG = { regras: [], feriadosExtras: [] };
 let progEditando = null; // regra em edição (cópia) ou null
 let progOpcoes = [];     // opções do formulário em edição
+let progPausando = null; // tela de pausar: IDs que começam marcados, ou null
 
 function progEsc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26549,8 +26569,10 @@ function ensureProgModal() {
 function openProgramacao() {
   ensureProgModal().classList.add('on');
   progEditando = null;
+  progPausando = null;
   progRender();
-  progCarregar().then(() => progRender());
+  // Se a pessoa já abriu uma tela de edição ou de pausa, não redesenha por cima do que ela marcou
+  progCarregar().then(() => { if (!progEditando && !progPausando) progRender(); });
 }
 function closeProgramacao() {
   const el = document.getElementById('progModal');
@@ -26559,7 +26581,8 @@ function closeProgramacao() {
 function progRender() {
   const body = document.getElementById('prog-body');
   if (!body) return;
-  body.innerHTML = progEditando ? progFormHtml() : progListaHtml();
+  body.innerHTML = progPausando ? progPausaHtml() : progEditando ? progFormHtml() : progListaHtml();
+  if (progPausando) progPausaMudou();
 }
 // Status do Google Drive, com o botão para conectar (a faixa do topo fica oculta nas abas de empresa)
 function progDriveHtml() {
@@ -26648,6 +26671,7 @@ function progEditarRegra(id) {
   const r = PROG.regras.find(x => x.id === id);
   if (!r) return;
   progEditando = JSON.parse(JSON.stringify(r));
+  progEditando.ativa = !Programacao.pausadaEm(r, todayBR()); // o campo "Ativa" mostra como está hoje
   progOpcoes = (r.variantes || []).map(o => ({ id: o.id, titulo: o.titulo || '', texto: o.texto || '', imagem: o.imagem || '', dia: o.dia == null ? null : o.dia, imagemEnviada: !!o.imagemEnviada, imagemNome: o.imagemNome || '' }));
   progRender();
 }
@@ -26866,16 +26890,21 @@ async function progSalvarRegra() {
   }));
   const ids = new Set(variantes.map(x => x.id));
   const existente = r.id ? PROG.regras.find(x => x.id === r.id) : null;
+  // Mexeu no campo "Ativa"? Se não, a pausa (e a data de volta) fica como estava.
+  const estavaPausada = !!existente && Programacao.pausadaEm(existente, todayBR());
+  const mudouAtiva = !existente || estavaPausada === (r.ativa !== false);
   const nova = Object.assign({}, existente || {}, {
     id: r.id || progNovoId(),
     nome: r.nome, empresa: r.empresa, dias: r.dias, hora: r.hora || '09:00', formato: r.formato,
-    pularFeriados: !!r.pularFeriados, ativa: r.ativa !== false, inicio: r.inicio || '',
+    pularFeriados: !!r.pularFeriados, ativa: mudouAtiva ? r.ativa !== false : existente.ativa, inicio: r.inicio || '',
     variantes,
     gerados: (existente && existente.gerados) || {},
     proximo: (existente && existente.proximo) || 0
   });
+  if (mudouAtiva) delete nova.pausadaAte;
   PROG.regras = existente ? PROG.regras.map(x => x.id === nova.id ? nova : x) : PROG.regras.concat([nova]);
   await progPersistir();
+  if (mudouAtiva && !nova.ativa) await progSegurarAgendados([nova.id]);
   const criados = progGerarJanela(7, true);
   // Imagem trocada numa opção: atualiza os cards futuros que ainda não saíram
   const antigas = {};
@@ -26909,32 +26938,138 @@ function progListaHtml() {
   const lista = regras.map(r => {
     const comImagem = (r.variantes || []).find(v => v.imagem);
     const semImagem = (r.variantes || []).filter(v => !v.imagem).length;
-    const ativa = r.ativa !== false;
+    const ativa = !Programacao.pausadaEm(r, todayBR());
     return `<div class="prog-regra"><span class="mini${comImagem ? '' : ' vazia'}">${ic('imagem')}${comImagem ? Mini.html(comImagem.imagem) : ''}</span>
-      <div class="prog-regra-txt"><b>${progEsc(r.nome)}</b><div class="prog-resumo">${progEsc(progResumo(r))}</div>${ativa && semImagem ? `<span class="sit alerta">${ic('imagem')}${semImagem} sem imagem</span>` : ''}</div>
-      <div class="prog-acoes"><label class="prog-ativa"><input type="checkbox"${ativa ? ' checked' : ''} onchange="progAlternar('${r.id}')">${ativa ? 'Ativa' : 'Pausada'}</label>
+      <div class="prog-regra-txt"><b>${progEsc(r.nome)}</b><div class="prog-resumo">${progEsc(progResumo(r))}</div>${ativa ? (semImagem ? `<span class="sit alerta">${ic('imagem')}${semImagem} sem imagem</span>` : '') : `<span class="sit">${ic('pausa')}${progEstadoTexto(r)}</span>`}</div>
+      <div class="prog-acoes"><button type="button" class="pz-btn sm" onclick="${ativa ? `progAbrirPausa(['${r.id}'])` : `progRetomar(['${r.id}'])`}">${ativa ? 'Pausar' : 'Retomar'}</button>
       <button type="button" class="pz-btn sm" onclick="progEditarRegra('${r.id}')">Editar</button>
       <button type="button" class="pz-btn sm delete-btn" onclick="progExcluirRegra('${r.id}')">Excluir</button></div></div>`;
   }).join('') || `<div class="pz-vazio"><div class="pz-vazio-ico">${ic('repetir')}</div><h3>Nenhuma programação ainda</h3><p>Crie uma para repetir posts, como uma promoção toda segunda.</p></div>`;
+  const pausadas = regras.filter(r => Programacao.pausadaEm(r, todayBR()));
+  const avisoPausa = pausadas.length > 1
+    ? `<div class="prog-aviso neutro">${ic('pausa')}<span>${pausadas.length} programações pausadas.</span><button type="button" class="pz-btn sm" onclick="progRetomarTodas()">Retomar todas</button></div>` : '';
   const doDrive = progPendentesDoDrive().length;
   const aviso = doDrive
     ? `<div class="prog-aviso">${ic('imagem')}<span>${doDrive} ${doDrive > 1 ? 'imagens de programação estão' : 'imagem de programação está'} só no Google Drive.</span><button type="button" class="pz-btn sm" onclick="progRecuperarDoDrive(false)">Recuperar</button></div>` : '';
   return `<div class="prog-topo"><p class="muted">Posts que se repetem na <b>${progEsc(nomeEmpresa)}</b>. Os da próxima semana são criados e agendados sozinhos.</p>
-    <button type="button" class="pz-btn primario" onclick="progNovaRegra()">${ic('mais')}Nova programação</button></div>${aviso}<div>${lista}</div>`;
+    <div class="prog-acoes">${regras.length > 1 ? `<button type="button" class="pz-btn" onclick="progAbrirPausa([])">${ic('pausa')}Pausar várias</button>` : ''}
+    <button type="button" class="pz-btn primario" onclick="progNovaRegra()">${ic('mais')}Nova programação</button></div></div>${avisoPausa}${aviso}<div>${lista}</div>`;
 }
 
 function progVoltar() {
   progEditando = null;
+  progPausando = null;
   progRender();
 }
 
-async function progAlternar(id) {
-  const r = PROG.regras.find(x => x.id === id);
-  if (!r) return;
-  r.ativa = r.ativa === false;
-  await progPersistir();
-  if (r.ativa) progGerarJanela(7, true);
+// ── Pausar programações (férias, reforma, fim de campanha) ──
+// Pausar cancela na Zernio o que já estava agendado (antes só parava de criar post novo, e o agendado saía).
+// O card fica no painel como "Pausado" e volta para a fila ao retomar. Com data de volta, retoma sozinha.
+const progDiaMes = (iso) => iso.slice(8) + '/' + iso.slice(5, 7);
+function progEstadoTexto(r) {
+  return r.ativa !== false && r.pausadaAte ? 'Pausada, volta em ' + progDiaMes(r.pausadaAte) : 'Pausada';
+}
+function progAbrirPausa(ids) {
+  progPausando = ids;
   progRender();
+}
+function progPausaHtml() {
+  const hoje = todayBR();
+  const itens = PROG.regras.filter(r => r.empresa === activeProfile).map(r => `<label class="prog-dia"><input type="checkbox" name="prog-pausa" value="${r.id}"${progPausando.includes(r.id) ? ' checked' : ''} onchange="progPausaMudou()">
+      <span>${progEsc(r.nome)}<small>${progEsc(progResumo(r).split(', ' + (r.formato || 'Post'))[0])}${Programacao.pausadaEm(r, hoje) ? '. ' + progEstadoTexto(r) : ''}</small></span></label>`).join('');
+  return `<div class="prog-topo"><button type="button" class="pz-btn sm" onclick="progVoltar()">${ic('esquerda')}Todas as programações</button></div>
+    <div class="prog-pausa"><div><h3 class="pz-secao" style="margin-top:0">O que você quer pausar?</h3><p class="muted">Os posts já agendados delas são cancelados e nada sai enquanto durar a pausa.</p></div>
+    <label class="prog-ativa"><input type="checkbox" id="prog-pausa-todas" onchange="progMarcarTodas(this.checked)">Marcar todas</label>
+    <div class="prog-pausa-lista">${itens}</div>
+    <label class="prog-pausa-volta">Volta em (opcional)<input class="field-input" type="date" id="prog-pausa-volta" min="${dateBR(1)}"></label>
+    <p class="muted">Nesse dia os posts voltam a sair sozinhos. Sem data, ficam pausadas até você clicar em Retomar.</p>
+    <button type="button" class="pz-btn primario" id="prog-pausa-ok" onclick="progConfirmarPausa()">Pausar</button></div>`;
+}
+function progPausaMarcadas() {
+  return Array.from(document.querySelectorAll('input[name="prog-pausa"]:checked')).map(c => c.value);
+}
+function progMarcarTodas(ligado) {
+  document.querySelectorAll('input[name="prog-pausa"]').forEach(c => { c.checked = ligado; });
+  progPausaMudou();
+}
+function progPausaMudou() {
+  const n = progPausaMarcadas().length;
+  const ok = document.getElementById('prog-pausa-ok');
+  ok.disabled = !n;
+  ok.textContent = n ? 'Pausar ' + n + (n > 1 ? ' programações' : ' programação') : 'Marque pelo menos uma';
+  document.getElementById('prog-pausa-todas').checked = n > 0 && n === document.querySelectorAll('input[name="prog-pausa"]').length;
+}
+async function progConfirmarPausa() {
+  const ids = progPausaMarcadas();
+  const volta = document.getElementById('prog-pausa-volta').value;
+  if (!ids.length) return;
+  if (volta && volta <= todayBR()) { showToast('A data de volta precisa ser depois de hoje'); return; }
+  const ok = document.getElementById('prog-pausa-ok');
+  ok.disabled = true;
+  ok.textContent = 'Pausando...';
+  await progCarregar(); // outro aparelho pode ter mudado a programação
+  PROG.regras.forEach(r => {
+    if (!ids.includes(r.id)) return;
+    r.ativa = !!volta;
+    if (volta) r.pausadaAte = volta; else delete r.pausadaAte;
+  });
+  await progPersistir();
+  const { cancelados, falhas } = await progSegurarAgendados(ids);
+  progPausando = null;
+  progRender();
+  const feito = ids.length + (ids.length > 1 ? ' programações pausadas' : ' programação pausada') + (volta ? ' até ' + progDiaMes(volta) : '');
+  if (falhas) showToast('⚠️ ' + feito + ', mas ' + falhas + (falhas > 1 ? ' posts continuam agendados' : ' post continua agendado') + ' porque a Zernio não cancelou. Pause de novo em alguns minutos.');
+  else showToast(feito + (cancelados ? '. ' + cancelados + (cancelados > 1 ? ' posts agendados foram cancelados' : ' post agendado foi cancelado') : ''));
+}
+
+async function progZernio(acao, profile, postId) {
+  const resp = await fetch('/api/zernio?acao=' + acao, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile, postId })
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data.ok) throw new Error(data.error || 'A Zernio não respondeu.');
+  return data;
+}
+// Cancela na Zernio os posts das programações pausadas que ainda iam sair (Programacao.precisaSegurar)
+async function progSegurarAgendados(ids) {
+  let cancelados = 0;
+  let falhas = 0;
+  for (const profile of ['academia', 'sorveteria', 'gympulse']) {
+    for (const card of CONTENT[profile].slice()) {
+      const dona = Programacao.regraDoCard(card.id);
+      const regra = ids.includes(dona) ? PROG.regras.find(r => r.id === dona) : null;
+      const pub = getPublishData(card.id);
+      const tipo = regra && Programacao.precisaSegurar(regra, card, pub, Date.now());
+      if (!tipo) continue;
+      try {
+        if (tipo === 'atrasado') {
+          const s = await progZernio('post-status', profile, pub.postId);
+          if (!s.instagram || s.instagram.status !== 'pending') continue; // já saiu, ou falhou de vez
+        }
+        await progZernio('cancel-post', profile, pub.postId);
+        setPublishData(card.id, { status: 'pausado', pausadoEm: new Date().toISOString() });
+        cancelados++;
+      } catch (e) { falhas++; }
+    }
+  }
+  renderAll();
+  buildHist();
+  pushRemoteState();
+  return { cancelados, falhas };
+}
+
+async function progRetomar(ids) {
+  await progCarregar();
+  PROG.regras.forEach(r => { if (ids.includes(r.id)) { r.ativa = true; delete r.pausadaAte; } });
+  await progPersistir();
+  progRender();
+  renderAll();
+  showToast(ids.length > 1 ? ids.length + ' programações retomadas' : 'Programação retomada');
+  progGerarJanela(7, true); // cria o que falta na semana e agenda, inclusive os posts que a pausa segurou
+}
+function progRetomarTodas() {
+  const ids = PROG.regras.filter(r => r.empresa === activeProfile && Programacao.pausadaEm(r, todayBR())).map(r => r.id);
+  if (confirm('Retomar as ' + ids.length + ' programações pausadas?\n\nOs posts da próxima semana são criados e agendados.')) progRetomar(ids);
 }
 
 async function progExcluirRegra(id) {
@@ -26985,6 +27120,7 @@ async function progAgendarPendentes() {
   let agendados = 0;
   let falhas = 0;
   try {
+    await Conexoes.conferir(); // conta caída não recebe envio: só daria erro em cada post
     const agora = Date.now();
     const cards = [];
     ['academia', 'sorveteria', 'gympulse'].forEach(p => CONTENT[p].forEach(c => { if (String(c.id).includes('_prog_')) cards.push(c); }));
@@ -27001,6 +27137,7 @@ async function progAgendarPendentes() {
       const regraDoCard = PROG.regras.find(r => r.id === Programacao.regraDoCard(card.id));
       // Card de programação excluída (ou ainda não carregada) nunca é agendado.
       if (!regraDoCard || !Programacao.cardDaEmpresa(card.id, regraDoCard.empresa)) continue;
+      if (Programacao.pausadaEm(regraDoCard, card.date) || Conexoes.contaCaida(regraDoCard.empresa)) continue;
       const ms = quando(card);
       if (!(ms > agora + 60000)) continue;
       if (!hasValidImage(card.id)) continue;

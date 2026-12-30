@@ -64,7 +64,7 @@ confere('Tentar de novo', () => {
     const c = {
       Date: Relogio, chamadas, window: {}, module: undefined,
       findItem: () => ({ item: card, profile: 'sorveteria' }), getPublishData: () => pub, hasValidImage: () => true,
-      ic: () => '', escHtmlRk: (t) => String(t),
+      ic: () => '', escHtmlRk: (t) => String(t), regraPausadaDoCard: () => null,
       publishToInstagram: (id, quando) => { chamadas.push(['publicar', quando || 'agora']); },
       retryPublish: () => { chamadas.push(['repetir']); }, openScheduleModal: () => { chamadas.push(['janela']); }
     };
@@ -91,6 +91,7 @@ confere('Tentar de novo', () => {
   // Formato de hora dos cards da programação
   const prog = montar({ id: 'so_prog_1', date: '2027-01-05', time: '19h00' }, { status: 'error', errorMsg: RECUSA });
   assert.deepStrictEqual(prog.clicar('Tentar de novo'), ['publicar', '2027-01-05T22:00:00.000Z']);
+  assert.ok(/Quando a conta voltar, ele é agendado sozinho para <b>05\/01 às 19:00/.test(prog.bloco), prog.bloco);
   // Horário que já passou: sai na hora, e o card avisa antes
   const passou = montar({ id: 'so_new_2', date: '2026-12-30', time: '10:00' }, { status: 'error', errorMsg: 'Erro de conexão' });
   assert.deepStrictEqual(passou.clicar('Tentar de novo'), ['publicar', 'agora']);
