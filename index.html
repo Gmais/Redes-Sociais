@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Painel de Conteúdo</title>
 <meta name="theme-color" content="#14161C">
-<meta name="build-id" content="2026-12-27-01">
+<meta name="build-id" content="2026-12-30-01">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2314161C'/%3E%3Cpath d='M9 22V10h7a4 4 0 0 1 0 8H9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="painel.css">
 <script src="painel-ui.js"></script>
+<script src="conexoes.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -42,6 +43,7 @@
 </header>
 
 <main id="conteudo" tabindex="-1">
+  <div class="aviso-contas" id="avisoContas" role="status" hidden></div>
   <div class="panel on" id="pa-academia"></div>
   <div class="panel" id="pa-sorveteria"></div>
   <div class="panel" id="pa-gympulse"></div>
@@ -23728,6 +23730,20 @@ function painelMudou(id){
   const painel = card && card.closest('.panel');
   if (painel) painel._assinatura = null;
 }
+// "Tentar de novo" mantém o horário do card. Antes publicava na hora: um Story de amanhã recusado hoje saía hoje.
+// Devolve o horário (ISO) para agendar, ou null quando o post sai na hora: o horário do card já passou, ou o
+// post já existe na Zernio (postId) e é repetido lá, porque criar outro publicaria duas vezes.
+function horarioParaTentar(id){
+  const pub = getPublishData(id);
+  const found = findItem(id);
+  if (!found || (pub && pub.postId)) return null;
+  const ms = scheduledUtcMs(found.item.date, found.item.time);
+  return ms > Date.now() + 60000 ? new Date(ms).toISOString() : null;
+}
+function tentarDeNovo(id, profile){
+  const pub = getPublishData(id);
+  return pub && pub.postId ? retryPublish(id, profile) : publishToInstagram(id, horarioParaTentar(id));
+}
 function publishBlockHTML(id){
   const pub = getPublishData(id);
   const found = findItem(id);
@@ -23752,9 +23768,14 @@ function publishBlockHTML(id){
       + btn(`openScheduleModal('${id}')`, 'Publicar de novo', true)
       + btn(`unpublishCard('${id}')`, 'Não foi publicado', true);
   } else if (pub && pub.status === 'error') {
-    const hint = zernioErrorHint(pub.errorCategory);
-    html = txt('erro', 'alerta', `<b>Não foi publicado.</b> ${escHtmlRk(pub.errorMsg || '')}${hint ? ' ' + escHtmlRk(hint.charAt(0).toUpperCase() + hint.slice(1)) : ''}`)
-      + btn(pub.postId ? `retryPublish('${id}','${profile}')` : `publishToInstagram('${id}')`, 'Tentar de novo');
+    const daConta = Conexoes.erroDeConta(pub.errorMsg);
+    const hint = daConta ? '' : zernioErrorHint(pub.errorCategory);
+    const motivo = daConta ? 'A conta do Instagram estava desconectada. Reconecte na Zernio antes de tentar de novo.' : escHtmlRk(pub.errorMsg || '');
+    const horario = horarioParaTentar(id);
+    const destino = horario ? `Ao tentar de novo, fica agendado para <b>${fmtSched(horario)}</b>.` : 'Ao tentar de novo, o post sai na hora.';
+    html = txt('erro', 'alerta', `<b>Não foi publicado.</b> ${motivo}${hint ? ' ' + escHtmlRk(hint.charAt(0).toUpperCase() + hint.slice(1)) : ''}<br>${destino}`)
+      + btn(`tentarDeNovo('${id}','${profile}')`, 'Tentar de novo')
+      + (pub.postId ? '' : btn(`openScheduleModal('${id}')`, 'Mudar horário', true));
   } else if (!hasValidImage(id)) {
     html = txt('alerta', 'imagem', 'Coloque a imagem ou o vídeo para poder agendar este post.')
       + btn(`startImageUpload('${id}','${profile}')`, 'Enviar mídia');
@@ -23842,6 +23863,7 @@ async function publishToInstagram(id, scheduledFor){
       afterPublishAccepted(id, profile, data);
     } catch (e) {
       setPublishData(id, { status: 'error', errorMsg: e.message || 'Erro de conexão' });
+      if (Conexoes.erroDeConta(e.message)) Conexoes.conferir();
       rerenderPublishBlock(id);
     }
     return;
@@ -23880,6 +23902,7 @@ async function publishToInstagram(id, scheduledFor){
       afterPublishAccepted(id, profile, data);
     } catch (e) {
       setPublishData(id, { status: 'error', errorMsg: e.message || 'Erro de conexão' });
+      if (Conexoes.erroDeConta(e.message)) Conexoes.conferir();
       rerenderPublishBlock(id);
     }
   });
@@ -23936,7 +23959,7 @@ async function verifyPublishStatus(id, profile, attempt){
 // vez de criar um post novo do zero — evita duplicar no Instagram.
 async function retryPublish(id, profile){
   const pub = getPublishData(id);
-  if (!pub || !pub.postId) { publishToInstagram(id); return; }
+  if (!pub || !pub.postId) { publishToInstagram(id, horarioParaTentar(id)); return; }
 
   setPublishData(id, { ...pub, status: 'sent', retriedAt: new Date().toISOString() });
   rerenderPublishBlock(id);

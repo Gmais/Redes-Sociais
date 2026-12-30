@@ -79,6 +79,12 @@ body.sem-login main { margin-left: 0; }
 .emp-ico[data-ic] { display: grid; }
 
 main { margin-left: var(--lado); padding: 24px 32px 80px; min-width: 0; }
+
+/* Conta desconectada na Zernio: aparece no topo de todas as telas até reconectar (conexoes.js) */
+.aviso-contas { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 12px 16px; margin-bottom: 18px; border-radius: var(--r2); background: var(--erro-f); color: var(--erro); }
+.aviso-contas[hidden], .sem-login .aviso-contas { display: none; }
+.aviso-contas p { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.aviso-contas-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
 .panel { display: none; }
 .panel.on { display: block; }
 .pz { max-width: 1240px; margin: 0 auto; }

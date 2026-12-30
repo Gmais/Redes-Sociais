@@ -63,7 +63,7 @@ confere('ícones usados existem', () => {
   const c = {};
   vm.runInNewContext(trecho(ui, 'const ICONES = {', '\n};') + ';nomes = Object.keys(ICONES);', c);
   const usados = new Set();
-  [html, app, paginas, ler('painel-login.js'), ler('programacao.js')].forEach((t) => {
+  [html, app, paginas, ler('painel-login.js'), ler('programacao.js'), ler('conexoes.js')].forEach((t) => {
     for (const m of t.matchAll(/\bic\('([a-z]+)'\)|data-ic="([a-z]+)"|pzVazio\('([a-z]+)'|icone: '([a-z]+)'/g)) usados.add(m[1] || m[2] || m[3] || m[4]);
   });
   assert.ok(usados.size > 15, 'só ' + usados.size + ' ícones encontrados');
