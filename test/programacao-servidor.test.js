@@ -565,6 +565,31 @@ const Programacao_AVISO = require('../programacao.js').AVISO_REPETIDO;
     assert.deepStrictEqual(chamadas(banco), ['POST ']);
     assert.strictEqual(banco.linhas.published[ID].status, 'sent');
   }
+  // Depois do último dia da programação: cancela o que estava agendado e não cria nem agenda mais nada
+  {
+    const banco = montar({ fim: '2026-11-22' }, AGENDADO);
+    await rodar(banco);
+    assert.deepStrictEqual(chamadas(banco), ['DELETE /p1'], 'depois do fim');
+    assert.strictEqual(banco.linhas.published[ID].status, 'pausado');
+    await rodar(banco);
+    assert.strictEqual(banco.zernio.length, 1, 'não agenda de novo');
+    assert.deepStrictEqual(Object.keys(banco.linhas.edits), [ID], 'nenhum card novo');
+    // Término adiado: o mesmo card volta para a fila
+    banco.linhas.programacao.regras[0].fim = '2026-11-30';
+    await rodar(banco);
+    assert.deepStrictEqual(chamadas(banco), ['DELETE /p1', 'POST ']);
+  }
+  {
+    const banco = montar({ fim: '2026-11-22' }, AGENDADO, [{ status: 500, body: { error: 'fora do ar' } }]);
+    await rodar(banco);
+    assert.ok(/encerrada/.test(banco.linhas.published[ID].cancelErro), 'o motivo diz que encerrou');
+  }
+  // No último dia ainda sai
+  {
+    const banco = montar({ fim: '2026-11-23' }, null);
+    await rodar(banco);
+    assert.deepStrictEqual(chamadas(banco), ['POST ']);
+  }
   // Atrasado, preso na Zernio com a conta desconectada: cancela. Já publicado: não mexe.
   const TERCA = Date.parse('2026-11-24T11:30:00Z');
   for (const [ig, esperado, status] of [['pending', ['GET /p1', 'DELETE /p1'], 'pausado'], ['published', ['GET /p1'], 'error']]) {

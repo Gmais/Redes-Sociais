@@ -64,6 +64,32 @@ confere('situação de cada post', () => {
   assert.ok(/conta\('publicado'\)/.test(hist) && /conta\('feito'\)/.test(hist), 'Histórico separa publicados de feitos');
 });
 
+// "Promoção de Dezembro" aparecia em 04/01: card depois do último dia da programação some das telas,
+// menos o que já saiu, o marcado à mão e o que a Zernio ainda não cancelou.
+confere('card depois do último dia da programação', () => {
+  const c = {
+    pub: {}, feitos: {}, PROG: { regras: [{ id: 'promo', fim: '2026-12-31' }, { id: 'livre' }] },
+    Programacao: require(path.join(raiz, 'programacao.js')), getPublishData: (id) => c.pub[id], done: (id) => !!c.feitos[id]
+  };
+  vm.createContext(c);
+  vm.runInContext(trecho(html, 'function cardEncerrado(item){', '\n}'), c);
+  const some = (id, date) => c.cardEncerrado({ id, date });
+  const JAN = 'ac_prog_promo_20270104';
+  assert.strictEqual(some(JAN, '2027-01-04'), true);
+  assert.strictEqual(some('ac_prog_promo_20261231', '2026-12-31'), false, 'o último dia aparece');
+  assert.strictEqual(some('ac_prog_livre_20270104', '2027-01-04'), false, 'sem fim, aparece');
+  assert.strictEqual(some('au_academia_20270104_1', '2027-01-04'), false, 'card comum aparece');
+  for (const [status, esperado] of [['pausado', true], ['error', true], ['sent', false], ['ok', false]]) {
+    c.pub[JAN] = { status };
+    assert.strictEqual(some(JAN, '2027-01-04'), esperado, status);
+  }
+  c.pub = {}; c.feitos[JAN] = true;
+  assert.strictEqual(some(JAN, '2027-01-04'), false, 'marcado como feito aparece');
+  ['function renderPanel(profile){', 'function buildHist(){', 'function calEntries(){'].forEach((f) =>
+    assert.ok(trecho(html, f, '\n}').includes('cardEncerrado('), f + ' mostra card encerrado'));
+  assert.ok(html.includes('id="prog-fim"'), 'o formulário tem o último dia');
+});
+
 confere('ícones usados existem', () => {
   const c = {};
   vm.runInNewContext(trecho(ui, 'const ICONES = {', '\n};') + ';nomes = Object.keys(ICONES);', c);

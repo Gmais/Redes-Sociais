@@ -106,12 +106,23 @@
     return !!regra.pausadaAte && String(dataIso || '') < regra.pausadaAte;
   }
 
-  // O que a pausa precisa segurar na Zernio. Pausar só impedia criar post novo, e o que já estava agendado saía.
+  // Programação com último dia ("fim", ex.: promoção que vale até 31/12): depois dele, nada dela sai.
+  // Sem "fim", repete para sempre (foi assim que a promoção de dezembro ganhou posts em janeiro).
+  function encerradaEm(regra, dataIso) {
+    return !!(regra && regra.fim) && String(dataIso || '') > regra.fim;
+  }
+
+  // Pausada ou encerrada nesta data: não cria, não agenda e segura o que já estava agendado.
+  function naoSaiEm(regra, dataIso) {
+    return pausadaEm(regra, dataIso) || encerradaEm(regra, dataIso);
+  }
+
+  // O que a pausa (ou o último dia) precisa segurar na Zernio. Pausar só impedia criar post novo, e o que já estava agendado saía.
   // 'agendado': ainda vai sair. 'atrasado': passou da hora sem confirmação; com a conta desconectada, a Zernio
   // guarda o post por 7 dias e solta sozinha quando ela volta (quem chama confere antes se ele já saiu).
   const RETIDO_MS = 7 * 24 * 3600000;
   function precisaSegurar(regra, card, pub, agoraMs) {
-    if (!card || !pub || !pub.postId || !pausadaEm(regra, card.date)) return '';
+    if (!card || !pub || !pub.postId || !naoSaiEm(regra, card.date)) return '';
     const hora = Date.parse(pub.scheduledFor || '');
     if (!hora) return '';
     if (hora > agoraMs) return pub.status === 'sent' ? 'agendado' : '';
@@ -162,7 +173,7 @@
     for (const data of proximasDatas(hojeIso, dias)) {
       if (!(r.dias || []).includes(diaSemana(data))) continue;
       if (r.inicio && data < r.inicio) continue; // só gera a partir da data de início, se houver
-      if (pausadaEm(r, data)) continue;
+      if (naoSaiEm(r, data)) continue;
       // Opção fixada no dia da semana tem prioridade nesse dia. Sem fixa, entra o rodízio das livres.
       const dia = diaSemana(data);
       const fixadas = r.variantes.filter((v) => v.dia === dia);
@@ -253,7 +264,7 @@
     PREFIXO, iso, deslocar, diaSemana, pascoa, feriadosNacionais, ehFeriado,
     proximasDatas, escolherPelaOrdem, planejarRegra, dataHoraMs,
     JANELA_REPETIDO_MS, AVISO_REPETIDO, assinaturaConteudo, recusaRepetido, tentarDeNovo, conteudoEmUso, cardDaEmpresa, comImagemSeHouver,
-    regraDoCard, cardAindaNaoSaiu, pausadaEm, precisaSegurar
+    regraDoCard, cardAindaNaoSaiu, pausadaEm, encerradaEm, naoSaiEm, precisaSegurar
   };
   raiz.Programacao = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

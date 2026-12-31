@@ -209,4 +209,22 @@ const tresOpcoes = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
   assert.strictEqual(P.pausadaEm({}, '2027-02-03'), false);
 }
 
+// Último dia ("fim"): a "Promoção de Dezembro Segunda" criou e agendou post para 04/01/2027
+{
+  const P = require('../programacao.js');
+  const base = { id: 'x', nome: 'Promoção de Dezembro', empresa: 'academia', dias: [1, 4], hora: '09:00', ativa: true, gerados: {}, proximo: 0, variantes: [{ id: 'a', imagem: 'u' }] };
+  const datas = (extra) => P.planejarRegra(Object.assign({}, base, extra), '2026-12-28', 14, []).novos.map((n) => n.data);
+  assert.deepStrictEqual(datas({}), ['2026-12-28', '2026-12-31', '2027-01-04', '2027-01-07'], 'sem fim, repete para sempre');
+  assert.deepStrictEqual(datas({ fim: '' }).length, 4, 'campo vazio é sem fim');
+  assert.deepStrictEqual(datas({ fim: '2026-12-31' }), ['2026-12-28', '2026-12-31'], 'o último dia ainda sai');
+  assert.deepStrictEqual(datas({ fim: '2026-12-31', pausadaAte: '2026-12-30' }), ['2026-12-31'], 'pausa e fim juntos');
+  // O que já estava agendado depois do fim é segurado; o do último dia, não
+  const agora = Date.parse('2026-12-31T11:00:00Z');
+  const pub = (d) => ({ status: 'sent', postId: 'p', scheduledFor: d + 'T18:00:00.000Z' });
+  const regra = Object.assign({}, base, { fim: '2026-12-31' });
+  assert.strictEqual(P.precisaSegurar(regra, { date: '2027-01-04' }, pub('2027-01-04'), agora), 'agendado');
+  assert.strictEqual(P.precisaSegurar(regra, { date: '2026-12-31' }, pub('2026-12-31'), agora), '');
+  assert.strictEqual(P.pausadaEm(regra, '2027-01-04'), false, 'encerrada não é pausada: "Retomar" não vale para ela');
+}
+
 console.log('programacao: ok');
